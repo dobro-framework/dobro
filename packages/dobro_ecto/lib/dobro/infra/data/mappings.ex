@@ -133,8 +133,12 @@ defmodule Dobro.Infra.Data.Mappings do
       {_domain_field, {:ordered, _assoc, _position}}, acc ->
         acc
 
+      # Only when the association was loaded; otherwise the field may come from
+      # elsewhere (an `expr:`, say) or was not selected.
       {domain_field, {assoc, fk}}, acc when is_atom(assoc) and is_atom(fk) ->
-        Map.put(acc, domain_field, ids_from_assoc(Map.get(acc, assoc), fk))
+        if Map.has_key?(acc, assoc),
+          do: Map.put(acc, domain_field, ids_from_assoc(Map.get(acc, assoc), fk)),
+          else: acc
 
       {_domain_field, assoc}, acc when is_atom(assoc) ->
         acc

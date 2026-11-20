@@ -135,7 +135,8 @@ defmodule Dobro.Query.List do
 
     with {:ok, op} <- filter_op(filter),
          {:ok, source} <- Map.fetch(spec.fields, field),
-         {:ok, value} <- Filter.cast_value(ecto_type(spec, source), op, filter_value(filter)) do
+         type = Map.get(spec.types, field) || ecto_type(spec, source),
+         {:ok, value} <- Filter.cast_value(type, op, filter_value(filter)) do
       put_filter_value(filter, value)
     else
       :error ->
@@ -178,16 +179,21 @@ defmodule Dobro.Query.List do
   defp maybe_apply_joins(queryable, spec, needed_fields, context),
     do: Helpers.apply_joins(queryable, spec, needed_fields, context)
 
-  defp maybe_apply_select(%Ecto.Query{select: %{expr: _}} = queryable, _spec, _fields), do: queryable
-  defp maybe_apply_select(queryable, spec, needed_fields), do: apply_select(queryable, spec, needed_fields)
+  defp maybe_apply_select(%Ecto.Query{select: %{expr: _}} = queryable, _spec, _fields),
+    do: queryable
+
+  defp maybe_apply_select(queryable, spec, needed_fields),
+    do: apply_select(queryable, spec, needed_fields)
 
   defp apply_select(queryable, spec, needed_fields) do
+    sources = Helpers.select_fields(spec)
+
     select_map =
       Map.new(needed_fields, fn field ->
-        {field, select_expr(Map.fetch!(spec.fields, field), spec)}
+        {field, select_expr(Map.fetch!(sources, field), spec)}
       end)
 
-    from q in queryable, select: ^select_map
+    from(q in queryable, select: ^select_map)
   end
 
   defp select_expr({:column, binding, source}, _spec) do
@@ -275,7 +281,9 @@ defmodule Dobro.Query.List do
 
   defp apply_order(queryable, spec, %{order_by: order_by})
        when is_list(order_by) and order_by != [] do
-    orders = Enum.map(order_by, fn field -> {:asc, order_expr(spec, normalize_field_name(field))} end)
+    orders =
+      Enum.map(order_by, fn field -> {:asc, order_expr(spec, normalize_field_name(field))} end)
+
     order_by(queryable, ^orders)
   end
 

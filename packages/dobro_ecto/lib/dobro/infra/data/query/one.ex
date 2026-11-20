@@ -9,32 +9,32 @@ defmodule Dobro.Infra.Data.Query.One do
     selection = Helpers.selection(context)
     id = Map.fetch!(args, spec.id_field)
     strategy_opts = StrategyOpts.build(repo_module, context, spec)
+    mappings = repo_mappings(repo_module)
 
+    # Every read projects the spec's declared fields, narrowed by the
+    # selection when there is one, and postloads its preloads into the map. A
+    # nil selection means every declared field and preload, as for lists.
     queryable =
       spec
       |> build_queryable(repo_module, args, context)
       |> apply_id_filter(spec, id)
-      |> prepare_query(spec, selection, context)
+      |> apply_projection(spec, selection, mappings, context)
 
     case repo_module.one(queryable, strategy_opts) do
-      {:ok, result} when not is_nil(selection) ->
-        {:ok, postload_associations(result, spec.schema, spec.preloads, selection, context)}
+      {:ok, result} when not is_nil(result) ->
+        {:ok,
+         postload_associations(
+           result,
+           spec.schema,
+           spec.preloads,
+           selection,
+           mappings,
+           parent_prefix(repo_module, context),
+           context
+         )}
 
       other ->
         other
-    end
-  end
-
-  defp prepare_query(queryable, spec, nil, context) do
-    Helpers.apply_preloads(queryable, spec.preloads, nil, context)
-  end
-
-  defp prepare_query(queryable, spec, selection, context) do
-    if Helpers.selection_covered_by_spec?(selection, spec) do
-      maybe_apply_projection(queryable, spec, selection, context)
-    else
-      # Selection includes non-repo fields (e.g. GraphQL `:content`) — load the full row.
-      Helpers.apply_preloads(queryable, spec.preloads, nil, context)
     end
   end
 
@@ -69,37 +69,54 @@ defmodule Dobro.Infra.Data.Query.One do
     end
   end
 
-  defp maybe_apply_projection(queryable, %{fields: fields}, _selection, _context)
+  # `:one` queries must declare fields (see `Dobro.Infra.Data.Query.Definition`);
+  # one that declares none still returns its row, with preloads postloaded.
+  defp apply_projection(queryable, %{fields: fields}, _selection, _mappings, _context)
        when map_size(fields) == 0,
        do: queryable
 
-  defp maybe_apply_projection(queryable, spec, selection, context) do
-    preloads = selected_preloads(spec.preloads, selection)
+  defp apply_projection(queryable, spec, selection, mappings, context) do
+    preloads = selected_preloads(spec.preloads, selection, mappings)
+    foreign_keys = foreign_keys_for_preloads(spec.schema, preloads)
 
     needed =
       spec
       |> Helpers.needed_fields(selection, nil)
-      |> Kernel.++(foreign_keys_for_preloads(spec.schema, preloads))
+      |> Kernel.++(foreign_keys)
       |> Enum.uniq()
 
+    # A preload's foreign key is selected even when the query does not declare it,
+    # so the association can be postloaded.
+    fields =
+      Enum.reduce(foreign_keys, Helpers.select_fields(spec), fn key, acc ->
+        Map.put_new(acc, key, {:column, spec.root_binding, key})
+      end)
+
     # Map `select` cannot combine with query `preload` — associations are
-    # postloaded into the result map after fetch (see postload_associations/5).
+    # postloaded into the result map after fetch (see postload_associations/7).
     queryable
     |> Helpers.apply_joins(spec, needed, context)
-    |> Helpers.apply_select(spec.fields, needed)
+    |> Helpers.apply_select(fields, needed)
   end
 
-  defp postload_associations(result, schema, preloads, selection, context) do
+  defp postload_associations(result, schema, preloads, selection, mappings, parent, context) do
     Enum.reduce(preloads, result, fn preload_spec, acc ->
-      if Helpers.preload_selected?(preload_spec.name, selection) do
-        load_assoc_into_map(acc, schema, preload_spec, selection, context)
+      if Helpers.preload_selected?(preload_spec.name, selection, mappings) do
+        load_assoc_into_map(acc, schema, preload_spec, selection, parent, context)
       else
         acc
       end
     end)
   end
 
-  defp load_assoc_into_map(result, root_schema, %{name: name} = preload_spec, selection, context) do
+  defp load_assoc_into_map(
+         result,
+         root_schema,
+         %{name: name} = preload_spec,
+         selection,
+         parent,
+         context
+       ) do
     case root_schema.__schema__(:association, name) do
       %Ecto.Association.BelongsTo{owner_key: owner_key, related_key: related_key} ->
         case Map.get(result, owner_key) do
@@ -107,7 +124,7 @@ defmodule Dobro.Infra.Data.Query.One do
             Map.put(result, name, nil)
 
           fk ->
-            prefix = Helpers.resolve_prefix(Map.get(preload_spec, :prefix), context)
+            prefix = Helpers.resolve_prefix(Map.get(preload_spec, :prefix), context) || parent
             repo_opts = Helpers.prefix_repo_opts(prefix)
 
             assoc =
@@ -125,7 +142,7 @@ defmodule Dobro.Infra.Data.Query.One do
             Map.put(result, name, [])
 
           fk ->
-            prefix = Helpers.resolve_prefix(Map.get(preload_spec, :prefix), context)
+            prefix = Helpers.resolve_prefix(Map.get(preload_spec, :prefix), context) || parent
             repo_opts = Helpers.prefix_repo_opts(prefix)
 
             rows =
@@ -142,8 +159,25 @@ defmodule Dobro.Infra.Data.Query.One do
     end
   end
 
-  defp selected_preloads(preloads, selection) do
-    Enum.filter(preloads, &Helpers.preload_selected?(&1.name, selection))
+  defp selected_preloads(preloads, selection, mappings) do
+    Enum.filter(preloads, &Helpers.preload_selected?(&1.name, selection, mappings))
+  end
+
+  # Like an Ecto preload, a postloaded association without its own prefix reads
+  # from the parent row's schema: the tenant's, for a schema-per-tenant repo.
+  defp parent_prefix(repo_module, context) do
+    if function_exported?(repo_module, :strategy, 0) and
+         repo_module.strategy() == Dobro.Infra.Data.ReadRepo.SchemaStrategy do
+      Helpers.resolve_prefix(:tenant, context)
+    end
+  end
+
+  defp repo_mappings(repo_module) do
+    if function_exported?(repo_module, :__mappings__, 0) do
+      repo_module.__mappings__()
+    else
+      Dobro.Infra.Data.Mappings.empty()
+    end
   end
 
   defp foreign_keys_for_preloads(_schema, []), do: []

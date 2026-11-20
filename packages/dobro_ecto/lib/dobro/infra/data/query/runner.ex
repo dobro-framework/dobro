@@ -4,7 +4,7 @@ defmodule Dobro.Infra.Data.Query.Runner do
   """
 
   alias Dobro.Infra.Data.Mappings
-  alias Dobro.Infra.Data.Query.{Enrich, Exists, FacetRunner, ListRunner, One, Spec}
+  alias Dobro.Infra.Data.Query.{Computed, Enrich, Exists, FacetRunner, ListRunner, One, Spec}
 
   @doc """
   Runs `query_module` defined on `repo_module` with `args` and optional context.
@@ -24,9 +24,16 @@ defmodule Dobro.Infra.Data.Query.Runner do
       end
 
     result
+    |> apply_computed(spec, context)
     |> apply_enrich(spec, context)
     |> apply_mappings(repo_module, spec.type)
   end
+
+  defp apply_computed({:ok, result}, %Spec{type: type} = spec, context)
+       when type in [:one, :list],
+       do: {:ok, Computed.run(result, spec, context)}
+
+  defp apply_computed(other, _spec, _context), do: other
 
   defp apply_enrich({:ok, result}, %Spec{enriches: enriches}, context)
        when is_list(enriches) and enriches != [] do

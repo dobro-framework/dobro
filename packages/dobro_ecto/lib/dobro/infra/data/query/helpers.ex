@@ -65,7 +65,7 @@ defmodule Dobro.Infra.Data.Query.Helpers do
     query_fields = filter_fields(params) ++ sort_fields(params)
 
     # When GraphQL selects computed fields not on the query spec (e.g. `:status`),
-    # load every declared field — same idea as One skipping projection.
+    # load every declared field, as for a nil selection.
     result_fields =
       if selection_covered_by_spec?(selection, spec) do
         selection_fields(selection, spec)
@@ -73,11 +73,49 @@ defmodule Dobro.Infra.Data.Query.Helpers do
         Map.keys(spec.fields)
       end
 
-    (result_fields ++ query_fields)
+    result_fields = Enum.map(result_fields, &normalize_field_name/1)
+    select_fields = select_fields(spec)
+
+    (result_fields ++ computed_inputs(spec, selection) ++ query_fields)
     |> Enum.uniq()
     |> Enum.map(&normalize_field_name/1)
-    |> Enum.filter(&Map.has_key?(spec.fields, &1))
+    |> Enum.filter(&Map.has_key?(select_fields, &1))
     |> ensure_fields(spec, [:id])
+  end
+
+  @doc """
+  The selectable sources of `spec`: its declared fields, plus the columns its
+  computed fields read without declaring (loaded for them, never returned).
+  """
+  @spec select_fields(Spec.t()) :: map()
+  def select_fields(%Spec{computed: computed, fields: fields} = spec)
+      when map_size(computed) > 0 do
+    computed
+    |> Enum.flat_map(fn {_name, %{hidden: hidden}} -> hidden end)
+    |> Map.new(&{&1, {:column, spec.root_binding, &1}})
+    |> Map.merge(fields)
+  end
+
+  def select_fields(%Spec{fields: fields}), do: fields
+
+  # The inputs of every selected computed field (all of them for a nil selection).
+  defp computed_inputs(%Spec{computed: computed}, _selection) when map_size(computed) == 0,
+    do: []
+
+  defp computed_inputs(%Spec{computed: computed}, selection) do
+    for {name, %{from: from}} <- computed,
+        computed_selected?(name, selection),
+        input <- from,
+        do: input
+  end
+
+  @doc "Whether computed field `name` is selected; a nil or empty selection selects all."
+  @spec computed_selected?(atom(), Selection.t() | nil) :: boolean()
+  def computed_selected?(_name, nil), do: true
+
+  def computed_selected?(name, %Selection{fields: fields}) do
+    MapSet.size(fields) == 0 or
+      Enum.any?(fields, &(normalize_field_name(&1) == name))
   end
 
   @doc """
@@ -93,7 +131,7 @@ defmodule Dobro.Infra.Data.Query.Helpers do
     fields
     |> MapSet.to_list()
     |> Enum.map(&normalize_field_name/1)
-    |> Enum.all?(&Map.has_key?(spec.fields, &1))
+    |> Enum.all?(&(Map.has_key?(spec.fields, &1) or Map.has_key?(spec.computed, &1)))
   end
 
   @doc "Applies only the joins required for `needed_fields`."

@@ -22,6 +22,11 @@ defmodule Dobro.Infra.Data.Query.Spec do
     count: :exact,
     preloads: [],
     enriches: [],
+    # `field :name, compute: fun, from: [...]`:
+    # name => %{compute: {repo, fun}, from: [...], hidden: [columns read but not declared]}
+    computed: %{},
+    # `field :name, expr: ..., type: ecto_type`: name => ecto_type, for casting filter values
+    types: %{},
     owners: nil
   ]
 
@@ -93,6 +98,10 @@ defmodule Dobro.Infra.Data.Query.Spec do
           count: :exact | :estimated | :skip,
           preloads: [preload()],
           enriches: [enrich()],
+          computed: %{
+            optional(atom()) => %{compute: {module(), atom()}, from: [atom()], hidden: [atom()]}
+          },
+          types: %{optional(atom()) => atom()},
           owners: [:tenant | :global] | nil
         }
 

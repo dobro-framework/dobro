@@ -66,6 +66,8 @@ defmodule Dobro.Infra.Data.Query.Compiler do
       count: count,
       query: query,
       enriches: finalize_enriches(config),
+      types: Map.new(Keyword.get(config, :types, [])),
+      computed: finalize_computed!(config, fields, schema, opts),
       owners: Keyword.get(opts, :owners)
     }
 
@@ -97,6 +99,8 @@ defmodule Dobro.Infra.Data.Query.Compiler do
       joins: joins,
       preloads: Keyword.get(config, :preloads, []),
       enriches: finalize_enriches(config),
+      types: Map.new(Keyword.get(config, :types, [])),
+      computed: finalize_computed!(config, fields, schema, opts),
       query: query,
       owners: Keyword.get(opts, :owners)
     }
@@ -180,6 +184,52 @@ defmodule Dobro.Infra.Data.Query.Compiler do
 
   def expr_function_name(query_name, field_name), do: :"__expr_#{query_name}_#{field_name}__"
 
+  def compute_function_name(query_name, field_name),
+    do: :"__compute_#{query_name}_#{field_name}__"
+
+  # Computed fields read declared fields only, so projection already loads them.
+  # A computed field reads declared fields or plain schema columns (`from:`). A
+  # column the query does not declare is loaded only to compute the field and is
+  # not returned. Computed fields are not SQL, so they cannot be filtered,
+  # sorted or used as a default order: that is a compile error, not a runtime one.
+  defp finalize_computed!(config, fields, schema, opts) do
+    computed = config |> Keyword.get(:computed, []) |> Enum.reverse() |> Map.new()
+    columns = schema.__schema__(:fields)
+
+    for {name, %{from: from}} <- computed,
+        input <- from,
+        not Map.has_key?(fields, input) and input not in columns do
+      raise ArgumentError,
+            "computed field #{inspect(name)} reads #{inspect(input)}, which is neither a declared " <>
+              "field nor a column of #{inspect(schema)}"
+    end
+
+    for {name, _} <- computed, Map.has_key?(fields, name) do
+      raise ArgumentError, "field #{inspect(name)} is declared both as a field and as computed"
+    end
+
+    queryable =
+      Keyword.get(config, :filterable_explicit, []) ++
+        Keyword.get(config, :sortable_explicit, []) ++
+        Enum.map(default_order_fields(opts, config), &elem(&1, 1))
+
+    for name <- queryable, Map.has_key?(computed, name) do
+      raise ArgumentError,
+            "computed field #{inspect(name)} cannot be filtered or sorted; use expr: to compute it in SQL"
+    end
+
+    Map.new(computed, fn {name, spec} ->
+      {name, Map.put(spec, :hidden, Enum.reject(spec.from, &Map.has_key?(fields, &1)))}
+    end)
+  end
+
+  defp default_order_fields(opts, config) do
+    opts
+    |> Keyword.get(:default_order, Keyword.get(config, :default_order, []))
+    |> List.wrap()
+    |> Enum.filter(&match?({_, _}, &1))
+  end
+
   defp schema(opts, env) do
     case Keyword.get(opts, :schema) do
       nil ->
@@ -242,6 +292,12 @@ defmodule Dobro.Infra.Data.Query.Compiler do
     {joins, fields, config, query_ast, expr_defs} = acc
 
     cond do
+      is_list(source) and Keyword.keyword?(source) and Keyword.has_key?(source, :compute) ->
+        {computed, new_defs} = compile_computed_field(name, source, ctx)
+
+        {joins, fields, Keyword.update(config, :computed, [computed], &[computed | &1]),
+         query_ast, expr_defs ++ new_defs}
+
       is_list(source) and Keyword.keyword?(source) ->
         {field_spec, new_defs} = compile_root_field(name, root_binding, source, ctx)
 
@@ -531,6 +587,26 @@ defmodule Dobro.Infra.Data.Query.Compiler do
     end
   end
 
+  # `field :name, compute: fun, from: [inputs]` — a value built in Elixir from a
+  # loaded row. The generated function returns `fun`, so it may be any
+  # one-arity function expression (capture or `fn`).
+  defp compile_computed_field(name, opts, ctx) when is_atom(name) do
+    from = Keyword.get(opts, :from)
+
+    unless is_list(from) and from != [] and Enum.all?(from, &is_atom/1) do
+      raise ArgumentError,
+            "field #{inspect(name)} with compute: needs from: [...], the fields or columns it reads"
+    end
+
+    if Keyword.get(opts, :filterable) || Keyword.get(opts, :sortable) do
+      raise ArgumentError,
+            "computed field #{inspect(name)} cannot be filterable or sortable; use expr: to compute it in SQL"
+    end
+
+    fun = compute_function_name(ctx.query_name, name)
+    {{name, %{compute: {ctx.repo, fun}, from: from}}, [{fun, Keyword.fetch!(opts, :compute)}]}
+  end
+
   defp compile_root_field(source, root_binding, opts, ctx) when is_atom(source) do
     case Keyword.get(opts, :expr) do
       nil ->
@@ -543,10 +619,12 @@ defmodule Dobro.Infra.Data.Query.Compiler do
   end
 
   # Declared fields are filterable/sortable unless explicitly opted out.
+  # `type:` gives an `expr:` field the Ecto type its filter values are cast to.
   defp merge_field_config(config, name, opts) do
     config
     |> maybe_append(:filterable, name, Keyword.get(opts, :filterable, true))
     |> maybe_append(:sortable, name, Keyword.get(opts, :sortable, true))
+    |> maybe_append(:types, {name, Keyword.get(opts, :type)}, Keyword.has_key?(opts, :type))
   end
 
   defp merge_config(config, field_config) do

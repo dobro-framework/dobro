@@ -86,6 +86,16 @@ defmodule Dobro.Infra.Data.Query.Definition do
   (`args.ids` → `%{items: [%{id: ...} | ...]}`). `with: {Mod, :fun}` remains for
   custom `fun(ids, context) :: %{id => value}` loaders. Multiple enrich decls that
   share the same loader are coalesced into one call.
+
+  Computed fields are built in Elixir from the declared fields they name in `from:`.
+  Selecting one loads those fields; they are not filterable or sortable:
+
+      fields [:id, :model_type, :json_attributes]
+
+      field :kind, compute: &Kind.from_model_type(&1.model_type), from: [:model_type]
+
+  Use them only for what SQL cannot express (casting through domain code, say);
+  prefer `expr:` otherwise.
   """
 
   alias Dobro.Infra.Data.Query.Compiler
@@ -93,6 +103,19 @@ defmodule Dobro.Infra.Data.Query.Definition do
   defmacro __using__(_opts) do
     quote do
       import Dobro.Infra.Data.Query.Definition, only: [defquery: 2, defquery: 3]
+
+      Module.register_attribute(__MODULE__, :dobro_read_queries, accumulate: true)
+      @before_compile Dobro.Infra.Data.Query.Definition
+    end
+  end
+
+  defmacro __before_compile__(_env) do
+    quote do
+      @doc false
+      # Repo function name => query module, for tooling such as
+      # `Dobro.Testing.QueryCoverage`. A query with `as: false` is listed under
+      # its default name: the hand-written function of that name wraps it.
+      def __queries__, do: Map.new(@dobro_read_queries)
     end
   end
 
@@ -177,7 +200,11 @@ defmodule Dobro.Infra.Data.Query.Definition do
           end
       end
 
+    listed_as = function_name || default_as(query_name, type)
+
     quote location: :keep do
+      @dobro_read_queries {unquote(listed_as), unquote(query_module)}
+
       defmodule unquote(query_module) do
         @moduledoc false
 

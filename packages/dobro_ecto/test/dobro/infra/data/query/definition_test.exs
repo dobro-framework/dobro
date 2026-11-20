@@ -168,6 +168,150 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
            ] = EnrichRepo.GetItem.__spec__().enriches
   end
 
+  defmodule ComputedPort do
+    use Dobro.Spec.Port
+    @callback get_item(map(), term()) :: {:ok, term()} | {:error, term()}
+  end
+
+  defmodule ComputedRepo do
+    use Dobro.Infra.Data.ReadRepo,
+      port: Dobro.Infra.Data.Query.DefinitionTest.ComputedPort,
+      schema: Dobro.Ecto.Test.Schemas.CategorySchema,
+      tenant_strategy: nil
+
+    defquery GetItem, type: :one do
+      fields([:id, :name])
+
+      field(:shout, compute: &String.upcase(&1.name), from: [:name])
+      field(:tag, compute: &("#" <> &1.identifier), from: [:identifier])
+    end
+  end
+
+  defp compile_repo!(block) do
+    Code.compile_quoted(
+      quote do
+        defmodule unquote(Module.concat(__MODULE__, "Bad#{System.unique_integer([:positive])}")) do
+          use Dobro.Infra.Data.ReadRepo,
+            port: Dobro.Infra.Data.Query.DefinitionTest.ComputedPort,
+            schema: Dobro.Ecto.Test.Schemas.CategorySchema,
+            tenant_strategy: nil
+
+          unquote(block)
+        end
+      end
+    )
+  end
+
+  defmodule TypedExprRepo do
+    use Dobro.Infra.Data.ReadRepo,
+      port: Dobro.Infra.Data.Query.DefinitionTest.ComputedPort,
+      schema: Dobro.Ecto.Test.Schemas.CategorySchema,
+      tenant_strategy: nil
+
+    defquery ListItems, type: :list do
+      fields([:id])
+
+      field(:named,
+        type: :boolean,
+        expr: dynamic([category: c], fragment("? IS NOT NULL", c.name))
+      )
+    end
+  end
+
+  test "an expr field's type: is kept for casting filter values" do
+    assert %{named: :boolean} = TypedExprRepo.ListItems.__spec__().types
+  end
+
+  describe "computed fields" do
+    alias Dobro.App.Selection
+    alias Dobro.Infra.Data.Query.{Computed, Helpers}
+
+    test "compile onto the spec, not as SQL fields" do
+      spec = ComputedRepo.GetItem.__spec__()
+
+      assert %{shout: %{compute: {ComputedRepo, fun}, from: [:name], hidden: []}} = spec.computed
+      refute Map.has_key?(spec.fields, :shout)
+      refute MapSet.member?(spec.filterable, :shout)
+      assert is_function(apply(ComputedRepo, fun, []), 1)
+    end
+
+    test "selecting one loads what it is built from, including undeclared columns" do
+      spec = ComputedRepo.GetItem.__spec__()
+
+      assert %{tag: %{hidden: [:identifier]}} = spec.computed
+      refute Map.has_key?(spec.fields, :identifier)
+
+      needed = Helpers.needed_fields(spec, %Selection{fields: MapSet.new([:id, :tag])}, nil)
+      assert :identifier in needed
+      refute :name in needed
+
+      assert Helpers.selection_covered_by_spec?(%Selection{fields: MapSet.new([:tag])}, spec)
+    end
+
+    test "are computed when selected, and undeclared inputs are not returned" do
+      spec = ComputedRepo.GetItem.__spec__()
+      row = %{id: 1, name: "docs", identifier: "dx"}
+      context = &struct(Dobro.App.ExecutionContext, selection: %Selection{fields: MapSet.new(&1)})
+
+      assert %{shout: "DOCS", tag: "#dx"} = result = Computed.run(row, spec, nil)
+      refute Map.has_key?(result, :identifier)
+
+      assert %{shout: "DOCS"} = Computed.run(row, spec, context.([:shout]))
+      refute Map.has_key?(Computed.run(row, spec, context.([:id])), :shout)
+    end
+
+    test "must read declared fields or schema columns" do
+      assert_raise ArgumentError,
+                   ~r/reads :missing, which is neither a declared field nor a column/,
+                   fn ->
+                     compile_repo!(
+                       quote do
+                         defquery GetItem, type: :one do
+                           fields([:id])
+                           field(:shout, compute: &String.upcase(&1.missing), from: [:missing])
+                         end
+                       end
+                     )
+                   end
+    end
+
+    test "cannot be filterable or sortable" do
+      assert_raise ArgumentError, ~r/cannot be filterable or sortable; use expr:/, fn ->
+        compile_repo!(
+          quote do
+            defquery ListItems, type: :list do
+              fields([:id, :name])
+              field(:shout, compute: &String.upcase(&1.name), from: [:name], sortable: true)
+            end
+          end
+        )
+      end
+
+      assert_raise ArgumentError, ~r/:shout cannot be filtered or sorted; use expr:/, fn ->
+        compile_repo!(
+          quote do
+            defquery ListItems, type: :list, default_order: [asc: :shout] do
+              fields([:id, :name])
+              field(:shout, compute: &String.upcase(&1.name), from: [:name])
+            end
+          end
+        )
+      end
+
+      assert_raise ArgumentError, ~r/:shout cannot be filtered or sorted; use expr:/, fn ->
+        compile_repo!(
+          quote do
+            defquery ListItems, type: :list do
+              fields([:id, :name])
+              field(:shout, compute: &String.upcase(&1.name), from: [:name])
+              filterable([:name, :shout])
+            end
+          end
+        )
+      end
+    end
+  end
+
   defmodule AsOverridePort do
     use Dobro.Spec.Port
     @callback custom_list(map(), term()) :: {:ok, term()} | {:error, term()}
