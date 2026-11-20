@@ -341,8 +341,9 @@ defmodule Dobro.AI.ApiToolExecutor do
       when is_binary(name) and is_map(args) do
     {selection, args} = pop_selection(args)
 
-    # List tools may project id/name for discovery. Get/detail must return the
-    # full record — a field selection would project to a map and skip preloads.
+    # List tools may project id/name for discovery. Get/detail tools return the
+    # full record: with no selection, a read returns every declared field and
+    # preload.
     execution_context =
       if list_tool?(name) do
         case build_selection(selection) do

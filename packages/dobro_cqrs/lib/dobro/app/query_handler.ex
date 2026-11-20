@@ -31,18 +31,26 @@ defmodule Dobro.App.QueryHandler do
       if repo do
         quote do
           def repo(opts \\ []), do: unquote(repo).adapter(opts)
+
+          @doc false
+          def __repo_port__, do: unquote(repo)
         end
       else
         quote do
           def repo(_opts \\ []), do: nil
+
+          @doc false
+          def __repo_port__, do: nil
         end
       end
 
     quote location: :keep do
       @behaviour Dobro.App.QueryHandler
 
-
       import Dobro.App.QueryHandler, only: [handle: 2, handle: 3, handle: 4]
+
+      Module.register_attribute(__MODULE__, :dobro_handles, accumulate: true)
+      @before_compile Dobro.App.QueryHandler
       import Dobro.App.QueryHandler.Pipeline, except: [call: 3, call: 4]
       import Dobro.Pipeline, except: [finalize: 1, finalize: 2]
       alias Dobro.Pipeline
@@ -66,6 +74,7 @@ defmodule Dobro.App.QueryHandler do
 
   defmacro handle(query_module, repo_fn) do
     quote location: :keep do
+      @dobro_handles {unquote(query_module), unquote(repo_fn)}
 
       def execute(%unquote(query_module){} = query) do
         pipeline(query)
@@ -78,6 +87,16 @@ defmodule Dobro.App.QueryHandler do
         |> call(unquote(repo_fn))
         |> finalize(:result)
       end
+    end
+  end
+
+  @doc false
+  defmacro __before_compile__(_env) do
+    quote do
+      @doc false
+      # `{query_module, repo_fn}` for each `handle Query, :repo_fn`, for tooling
+      # such as `Dobro.Testing.QueryCoverage`. Block handlers are not listed.
+      def __handles__, do: Enum.reverse(@dobro_handles)
     end
   end
 
