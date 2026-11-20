@@ -9,7 +9,11 @@ defmodule Dobro.AI.SessionContext do
 
   @callback context_type() :: String.t()
 
-  @callback policy() :: atom()
+  @doc """
+  What starting a session of this type requires: the Api namespace and the
+  actions that pass (any of), as in `Dobro.App.Api.Policy`.
+  """
+  @callback policy() :: {resource :: String.t(), actions :: [atom()]}
 
   @callback build_system_prompt() :: String.t()
 

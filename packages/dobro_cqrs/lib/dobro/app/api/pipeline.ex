@@ -19,15 +19,18 @@ defmodule Dobro.App.Api.Pipeline do
     use TypedStruct
 
     typedstruct do
-      field :name, tuple() | nil, default: nil
-      field :type, atom() | nil, default: nil
-      field :policy, atom() | nil, default: nil
-      field :middleware, list() | nil, default: []
-      field :before_run, list(), default: []
-      field :after_run, list(), default: []
-      field :args, any() | nil, default: nil
-      field :surfaces, list(), default: []
-      field :run, any() | nil, default: nil
+      field(:name, tuple() | nil, default: nil)
+      field(:type, atom() | nil, default: nil)
+      # `:public`, `:authenticated`, or the action names that pass (any of)
+      field(:policy, Dobro.App.Api.Policy.t() | nil, default: nil)
+      # The route's Api namespace (see `Dobro.App.Api.Policy.namespace/1`)
+      field(:resource, String.t() | nil, default: nil)
+      field(:middleware, list() | nil, default: [])
+      field(:before_run, list(), default: [])
+      field(:after_run, list(), default: [])
+      field(:args, any() | nil, default: nil)
+      field(:surfaces, list(), default: [])
+      field(:run, any() | nil, default: nil)
     end
 
     def new(%__MODULE__{} = struct), do: struct

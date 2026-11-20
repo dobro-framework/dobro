@@ -179,7 +179,8 @@ defmodule Dobro.App.Api do
   defmacro route(name, opts \\ []) do
     env = __CALLER__
 
-    policy = Keyword.get(opts, :policy)
+    # Evaluated with the module body, so `policies: @read` sees the attribute.
+    policy_opts = Keyword.take(opts, [:policy, :policies])
     handler_mod = Keyword.fetch!(opts, :to)
     command_mod = Keyword.get(opts, :command)
     returning = Keyword.get(opts, :returning)
@@ -240,6 +241,12 @@ defmodule Dobro.App.Api do
       end
 
     quote location: :keep do
+      # Redefined per route; each route function captures its own value.
+      @dobro_route_policy Dobro.App.Api.Policy.normalize!(
+                            unquote(policy_opts),
+                            unquote(name)
+                          )
+
       unquote(
         case type do
           :command ->
@@ -247,7 +254,7 @@ defmodule Dobro.App.Api do
               unquote(__MODULE__).__command__(
                 unquote(name),
                 unquote(query_or_cmd_mod),
-                unquote(route_opts),
+                Keyword.put(unquote(route_opts), :policies, @dobro_route_policy),
                 __ENV__
               )
             end
@@ -257,7 +264,7 @@ defmodule Dobro.App.Api do
               unquote(__MODULE__).__query__(
                 unquote(name),
                 unquote(query_or_cmd_mod),
-                unquote(route_opts),
+                Keyword.put(unquote(route_opts), :policies, @dobro_route_policy),
                 __ENV__
               )
             end
@@ -281,7 +288,8 @@ defmodule Dobro.App.Api do
           Pipeline.PipelineContext.new(%{
             name: {unquote(env.module), unquote(name)},
             type: unquote(type),
-            policy: unquote(policy),
+            policy: @dobro_route_policy,
+            resource: Dobro.App.Api.Policy.namespace(@context),
             middleware: middleware,
             surfaces: unquote(effective_surfaces),
             args: args,

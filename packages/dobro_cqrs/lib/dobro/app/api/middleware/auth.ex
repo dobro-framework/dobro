@@ -1,6 +1,17 @@
 defmodule Dobro.App.Api.Middleware.Auth do
   @moduledoc """
-  API Auth middleware
+  API Auth middleware.
+
+    * `:public` routes need no actor.
+    * A `SystemActor` passes every route.
+    * Other routes need an actor with an integer `id`. An `:authenticated`
+      route needs nothing more; any other route also asks the configured
+      `Dobro.App.Authorizer` whether the actor holds one of its actions.
+
+  The authorizer judges the route the actor invoked, not the routes that
+  route calls in turn: while an authorized route runs, routes it calls in the
+  same process (one Api reading another through its port) only need the
+  actor. Otherwise every role would have to list each Api its features read.
   """
 
   use Dobro.App.Api.Middleware
@@ -8,11 +19,10 @@ defmodule Dobro.App.Api.Middleware.Auth do
   require Logger
   alias Dobro.App.Api.Pipeline.PipelineContext
   alias Dobro.App.Auth.{AuthContext, SystemActor}
-  alias Dobro.App.ExecutionContext
+  alias Dobro.App.{Authorizer, ExecutionContext}
 
-  #
-  # Authorized if policy is public or if actor is present in auth_context
-  #
+  @inside_authorized_route {__MODULE__, :inside_authorized_route}
+
   def call(
         %PipelineContext{policy: :public} = _pipeline_context,
         _context,
@@ -37,14 +47,27 @@ defmodule Dobro.App.Api.Middleware.Auth do
   end
 
   def call(
-        %PipelineContext{} = _pipeline_context,
-        %ExecutionContext{auth_context: %AuthContext{actor: %{id: id, type: type}} = _context},
+        %PipelineContext{policy: :authenticated},
+        %ExecutionContext{auth_context: %AuthContext{actor: %{id: id, type: type}}},
         next
       )
       when is_integer(id) do
-    Logger.info("Auth Middleware: Authorized as #{type} ID #{id}.\n")
+    Logger.info("Auth Middleware: Authenticated as #{type} ID #{id}.\n")
 
-    next.()
+    inside_authorized_route(next)
+  end
+
+  def call(
+        %PipelineContext{policy: actions} = pipeline_context,
+        %ExecutionContext{auth_context: %AuthContext{actor: %{id: id} = actor}} = context,
+        next
+      )
+      when is_integer(id) and is_list(actions) do
+    if Process.get(@inside_authorized_route) do
+      next.()
+    else
+      authorize(pipeline_context, actor, context, next)
+    end
   end
 
   def call(pipeline_context, context, _next) do
@@ -55,6 +78,41 @@ defmodule Dobro.App.Api.Middleware.Auth do
     """)
 
     {:error,
-     Dobro.Error.new(:not_authorized, description: "You are not authorized to perform this action")}
+     Dobro.Error.new(:not_authorized,
+       description: "You are not authorized to perform this action"
+     )}
+  end
+
+  defp authorize(
+         %PipelineContext{policy: actions, resource: resource} = pipeline_context,
+         %{id: id, type: type} = actor,
+         context,
+         next
+       ) do
+    case Authorizer.impl().authorize(actor, resource, actions, context) do
+      :ok ->
+        Logger.info("Auth Middleware: Authorized as #{type} ID #{id}.\n")
+        inside_authorized_route(next)
+
+      {:error, error} ->
+        Logger.warning("""
+        Auth Middleware: Forbidden.
+        #{pipeline_context.type}: #{inspect(pipeline_context.name)}
+        #{type} ID #{id} lacks #{resource} #{inspect(actions)}
+        """)
+
+        {:error, error}
+    end
+  end
+
+  defp inside_authorized_route(next) do
+    outer? = !Process.get(@inside_authorized_route)
+    Process.put(@inside_authorized_route, true)
+
+    try do
+      next.()
+    after
+      if outer?, do: Process.delete(@inside_authorized_route)
+    end
   end
 end

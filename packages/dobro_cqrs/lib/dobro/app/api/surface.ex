@@ -152,7 +152,7 @@ defmodule Dobro.App.Api.Surface do
     Code.ensure_compiled!(api_module)
 
     if function_exported?(api_module, export, 0) do
-      namespace = namespace_for_context(api_module.__context__())
+      namespace = Dobro.App.Api.Policy.namespace(api_module.__context__())
 
       apply(api_module, export, [])
       |> Enum.filter(fn {_name, {_mod, opts}} ->
@@ -165,15 +165,4 @@ defmodule Dobro.App.Api.Surface do
       []
     end
   end
-
-  defp namespace_for_context({_context, namespace}), do: to_string(namespace)
-
-  defp namespace_for_context(context) when is_atom(context) do
-    context
-    |> Module.split()
-    |> Enum.slice(1..-1//1)
-    |> Enum.map_join("_", &String.downcase/1)
-  end
-
-  defp namespace_for_context(_), do: "unknown"
 end

@@ -92,8 +92,11 @@ defmodule Dobro.Igniter.Naming do
     name |> Macro.underscore() |> String.to_atom()
   end
 
-  def policy_read(context_atom), do: :"#{context_atom}/read"
-  def policy_manage(context_atom), do: :"#{context_atom}/manage"
+  @doc "Route policies for a query: readers and managers."
+  def policy_read, do: [:read, :manage]
+
+  @doc "Route policy for a command."
+  def policy_manage, do: :manage
 
   def api_module(bc_module) do
     name = bc_module |> Module.split() |> List.last()

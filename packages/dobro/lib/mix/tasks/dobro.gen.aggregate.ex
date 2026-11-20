@@ -201,6 +201,7 @@ if Code.ensure_loaded?(Igniter) do
 
     defp create_commands(igniter, meta, fields, _tenant?) do
       commands = Module.concat([meta.bc_module, App, :"#{meta.aggregate_name}Commands"])
+
       input_fields =
         Enum.map_join(fields, "\n", fn {name, type} ->
           "    field :#{name}, #{inspect(type)}, required: true"
@@ -384,8 +385,11 @@ if Code.ensure_loaded?(Igniter) do
     end
 
     defp create_write_repo(igniter, meta, tenant?) do
-      write_repo = Module.concat([meta.bc_module, Infra, Data, :"#{meta.aggregate_name}WriteRepo"])
+      write_repo =
+        Module.concat([meta.bc_module, Infra, Data, :"#{meta.aggregate_name}WriteRepo"])
+
       schema = Module.concat([meta.bc_module, Infra, Data, :"#{meta.aggregate_name}Schema"])
+
       tenant_opts =
         if tenant?, do: ",\n        tenant_strategy: :schema", else: ""
 
@@ -439,25 +443,26 @@ if Code.ensure_loaded?(Igniter) do
       api = Naming.api_module(meta.bc_module)
       commands = Module.concat([meta.bc_module, App, :"#{meta.aggregate_name}Commands"])
       queries = Module.concat([meta.bc_module, App, :"#{meta.aggregate_name}Queries"])
-      read = Naming.policy_read(meta.context_atom)
-      manage = Naming.policy_manage(meta.context_atom)
+      read = Naming.policy_read()
+      manage = Naming.policy_manage()
 
       routes = """
       alias #{inspect(commands)}
       alias #{inspect(queries)}
 
+      # Policies are actions on this Api's namespace (#{meta.context_atom})
       @read #{inspect(read)}
       @manage #{inspect(manage)}
 
       route :get_#{meta.singular},
         query: #{meta.aggregate_name}Queries.Get#{meta.aggregate_name},
         to: #{meta.aggregate_name}Queries.Handler,
-        policy: @read
+        policies: @read
 
       route :list_#{meta.table},
         query: #{meta.aggregate_name}Queries.List#{meta.list_name},
         to: #{meta.aggregate_name}Queries.Handler,
-        policy: @read
+        policies: @read
 
       route :create_#{meta.singular},
         command: #{meta.aggregate_name}Commands.Create#{meta.aggregate_name},
@@ -592,7 +597,9 @@ if Code.ensure_loaded?(Igniter) do
     defp patch_bc_registry(igniter, meta) do
       registry = Module.concat(meta.bc_module, AdapterRegistry)
       read_repo = Module.concat([meta.bc_module, Infra, Data, :"#{meta.aggregate_name}ReadRepo"])
-      write_repo = Module.concat([meta.bc_module, Infra, Data, :"#{meta.aggregate_name}WriteRepo"])
+
+      write_repo =
+        Module.concat([meta.bc_module, Infra, Data, :"#{meta.aggregate_name}WriteRepo"])
 
       regs = """
       register #{inspect(read_repo)}

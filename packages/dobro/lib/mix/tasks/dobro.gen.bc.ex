@@ -87,7 +87,7 @@ if Code.ensure_loaded?(Igniter) do
       # route :get_thing,
       #   query: #{inspect(bc_module)}.App.ThingQueries.GetThing,
       #   to: #{inspect(bc_module)}.App.ThingQueries.Handler,
-      #   policy: #{inspect(Naming.policy_read(context_atom))}
+      #   policies: #{inspect(Naming.policy_read())}
       """)
     end
 
@@ -117,8 +117,7 @@ if Code.ensure_loaded?(Igniter) do
         {true, igniter} ->
           Igniter.Project.Module.find_and_update_module!(igniter, root_registry, fn zipper ->
             # zipper is already inside the module's do block
-            {:ok,
-             Igniter.Code.Common.add_code(zipper, "register_child #{inspect(bc_registry)}")}
+            {:ok, Igniter.Code.Common.add_code(zipper, "register_child #{inspect(bc_registry)}")}
           end)
 
         {false, igniter} ->
