@@ -38,4 +38,4 @@ Domain event streams stay per aggregate. Integration topics stay per bounded con
 
 ## Formatting
 
-New DSL macros go in `locals_without_parens` and are exported so host apps can import them.
+A new DSL macro goes in its package's `.formatter.exs` `locals_without_parens`, which the package exports. Host apps list the packages in `import_deps`; they do not copy the list.
