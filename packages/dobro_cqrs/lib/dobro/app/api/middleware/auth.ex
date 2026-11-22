@@ -28,7 +28,7 @@ defmodule Dobro.App.Api.Middleware.Auth do
         _context,
         next
       ) do
-    Logger.info("Auth Middleware: Public policy, skipping authorization check.\n")
+    Logger.debug("Auth Middleware: Public policy, skipping authorization check.\n")
 
     next.()
   end
@@ -41,7 +41,7 @@ defmodule Dobro.App.Api.Middleware.Auth do
         next
       )
       when is_atom(type) do
-    Logger.info("Auth Middleware: Authorized as System Actor #{type}.\n")
+    Logger.debug("Auth Middleware: Authorized as System Actor #{type}.\n")
 
     next.()
   end
@@ -52,7 +52,7 @@ defmodule Dobro.App.Api.Middleware.Auth do
         next
       )
       when is_integer(id) do
-    Logger.info("Auth Middleware: Authenticated as #{type} ID #{id}.\n")
+    Logger.debug("Auth Middleware: Authenticated as #{type} ID #{id}.\n")
 
     inside_authorized_route(next)
   end
@@ -71,11 +71,12 @@ defmodule Dobro.App.Api.Middleware.Auth do
   end
 
   def call(pipeline_context, context, _next) do
-    Logger.warning("""
-    Auth Middleware: Not authorized.
-    #{pipeline_context.type}: #{inspect(pipeline_context.name)}
-    Execution context: #{inspect(context)}
-    """)
+    Logger.warning(
+      "Auth Middleware: Not authorized. #{pipeline_context.type} " <>
+        "#{Dobro.App.Api.Middleware.Logger.route(pipeline_context.name)} " <>
+        "actor=#{Dobro.App.Api.Middleware.Logger.actor(Map.get(context, :auth_context))} " <>
+        "tenant=#{Dobro.App.Api.Middleware.Logger.tenant(Map.get(context, :tenant))}"
+    )
 
     {:error,
      Dobro.Error.new(:not_authorized,
@@ -91,7 +92,7 @@ defmodule Dobro.App.Api.Middleware.Auth do
        ) do
     case Authorizer.impl().authorize(actor, resource, actions, context) do
       :ok ->
-        Logger.info("Auth Middleware: Authorized as #{type} ID #{id}.\n")
+        Logger.debug("Auth Middleware: Authorized as #{type} ID #{id}.\n")
         inside_authorized_route(next)
 
       {:error, error} ->

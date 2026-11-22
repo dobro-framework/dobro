@@ -143,6 +143,40 @@ defmodule Dobro.App.Api.MiddlewareTest do
       pc = pipeline_context(%{middleware: [Logger], run: fn -> {:ok, %{value: 1}} end})
       assert {:ok, %{value: 1}} = Pipeline.execute(pc, exec_ctx(%{id: 1, type: "user"}))
     end
+
+    test "logs the route, actor and outcome, never args or results" do
+      pc =
+        pipeline_context(%{
+          middleware: [Logger],
+          args: %{password: "s3cret-arg"},
+          run: fn -> {:ok, %{token: "s3cret-result"}} end
+        })
+
+      log =
+        ExUnit.CaptureLog.capture_log([level: :info], fn ->
+          Pipeline.execute(pc, exec_ctx(%{id: 7, type: "user"}))
+        end)
+
+      assert log =~ "actor=user:7"
+      assert log =~ "outcome=ok"
+      refute log =~ "s3cret"
+    end
+
+    test "logs error reasons, not error descriptions" do
+      pc =
+        pipeline_context(%{
+          middleware: [Logger],
+          run: fn -> {:error, Dobro.Error.new(:invalid, description: "s3cret detail")} end
+        })
+
+      log =
+        ExUnit.CaptureLog.capture_log([level: :info], fn ->
+          Pipeline.execute(pc, exec_ctx(nil))
+        end)
+
+      assert log =~ "outcome=error(invalid)"
+      refute log =~ "s3cret"
+    end
   end
 
   describe "default middleware resolution" do
