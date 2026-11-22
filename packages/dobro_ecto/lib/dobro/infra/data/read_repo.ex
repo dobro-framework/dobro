@@ -29,9 +29,8 @@ defmodule Dobro.Infra.Data.ReadRepo do
     caller = __CALLER__.module
 
     allowed_scopes = Keyword.get(opts, :scopes, [:global, :tenant])
-    context_mode = Keyword.get(opts, :context_mode)
 
-    {schema_quote, definition_opts} =
+    {schema_quote, opts} =
       case Keyword.get(opts, :schema) do
         nil ->
           {quote(do: @read_repo_schema(nil)), opts}
@@ -45,11 +44,6 @@ defmodule Dobro.Infra.Data.ReadRepo do
           {quote(do: @read_repo_schema(unquote(schema_module))),
            Keyword.put(opts, :schema, schema_module)}
       end
-
-    opts =
-      if context_mode,
-        do: Keyword.put(definition_opts, :context_mode, context_mode),
-        else: definition_opts
 
     query_defaults = query_defaults(opts)
     mappings = Dobro.Infra.Data.Mappings.normalize(Keyword.get(opts, :mappings))

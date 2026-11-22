@@ -9,7 +9,7 @@ defmodule Dobro.Infra.Data.ReadRepo.Definition do
   @doc "Returns quoted repo functions for the given `opts`."
   def functions(opts) do
     strategy_module = strategy_module_for(Keyword.get(opts, :tenant_strategy))
-    context_mode = Keyword.get(opts, :context_mode, context_mode_for(strategy_module))
+    context_mode = context_mode_for(strategy_module)
     soft_delete = Keyword.get(opts, :soft_delete)
 
     case Keyword.get(opts, :schema) do

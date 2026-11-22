@@ -595,7 +595,6 @@ defmodule Dobro.Graphql.Schema do
       payload_module: payload_module,
       identity_module: identity_module,
       result_module: result_module,
-      scope: scope,
       command_module: command_module
     } =
       modules
@@ -620,15 +619,12 @@ defmodule Dobro.Graphql.Schema do
 
     result_block = fields_from_schema(mod, schema_for!(result_module), context_map, :result)
 
-    scope_block = MutationBuilder.scope_block(scope)
-
     input_block_object =
       if input_block || identity_block do
         quote do
           input_object unquote(names.input_name) do
             unquote(identity_block)
             unquote(input_block)
-            unquote(scope_block)
           end
         end
       end

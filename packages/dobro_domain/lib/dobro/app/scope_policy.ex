@@ -5,12 +5,8 @@ defmodule Dobro.App.ScopePolicy do
   """
 
   alias Dobro.App.Auth.{GlobalContext, TenantContext}
+  alias Dobro.App.Scope.Error
   alias Dobro.Infra.Data.ReadRepo.SchemaStrategy
-
-  defmodule Error do
-    @moduledoc false
-    defexception [:message]
-  end
 
   @doc """
   Validates a resolved tenant against `repo`. `%GlobalContext{}` requires `:global`.

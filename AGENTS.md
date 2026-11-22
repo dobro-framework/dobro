@@ -12,7 +12,7 @@ Ports are how application code reaches infrastructure. A new capability gets a p
 
 Aggregate identity is the `identity do` block. The macro injects those fields. Callers do not redeclare them on `state`. `load :optional` is declared on the command. The default is `load :required`.
 
-Do not add command or query scope modes. The `scope` macro is a no-op. Tenancy is `%TenantContext{}` or `%GlobalContext{}` on the execution context. `Dobro.App.Api.Middleware.Tenant` checks that against the route's surfaces. `Dobro.App.ScopePolicy` checks it against the repo's `scopes` and `tenant_strategy`. A nil tenant is not a stand-in for global.
+Do not add command or query scope modes; there is no `scope` macro. Tenancy is `%TenantContext{}` or `%GlobalContext{}` on the execution context. `Dobro.App.Api.Middleware.Tenant` checks that against the route's surfaces. `Dobro.App.ScopePolicy` checks it against the repo's `scopes` and `tenant_strategy`. A nil tenant is not a stand-in for global.
 
 Write-repo mappings are generic field and association mappings. A missing link-table or preload behaviour is a WriteRepo feature, not something each app overrides by replacing repo functions.
 

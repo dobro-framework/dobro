@@ -3,7 +3,7 @@ defmodule Dobro.App.ScopePolicyTest do
 
   alias Dobro.App.Auth.{GlobalContext, TenantContext}
   alias Dobro.App.ScopePolicy
-  alias Dobro.App.ScopePolicy.Error, as: ScopePolicyError
+  alias Dobro.App.Scope.Error, as: ScopePolicyError
   alias Dobro.Ecto.Test.RepoPolicyFixtures.{GlobalRepo, SchemaTenantRepo, TenantIdRepo}
 
   @tenant %TenantContext{id: 1, identifier: "acme"}
