@@ -14,8 +14,7 @@ defmodule Dobro.Schema.Types do
     map: Types.Map,
     any: Types.Any,
     id: Types.Integer,
-    boolean: Types.Boolean,
-    upload: Types.Upload
+    boolean: Types.Boolean
   }
 
   def types, do: Map.keys(@types)
@@ -298,21 +297,6 @@ defmodule Dobro.Schema.Types do
     defp timex_available? do
       Code.ensure_loaded?(Timex) and function_exported?(Timex, :parse, 2)
     end
-  end
-
-  defmodule Upload do
-    @moduledoc """
-    Upload type - maps from Plug.Upload
-    """
-
-    @behaviour Dobro.Schema.Type
-
-    @impl true
-    def new(%Plug.Upload{} = value), do: value
-    def new(_), do: nil
-
-    @impl true
-    def validate(_value, _validator), do: :ok
   end
 end
 
