@@ -9,8 +9,6 @@ defmodule Dobro.App.CommandHandler.Pipeline do
   alias Dobro.App.CommandHandler.State
   alias Dobro.App.ExecutionContext
   alias Dobro.App.ResultCaster
-  alias Dobro.App.Auth.GlobalContext
-  alias Dobro.App.Auth.TenantContext
   alias Dobro.Domain.SpecificationContext
   alias Dobro.Error
   alias Dobro.Pipeline
@@ -94,7 +92,7 @@ defmodule Dobro.App.CommandHandler.Pipeline do
     execution_context =
       Map.get(pipeline.config, :execution_context, %ExecutionContext{})
 
-    case resolve_tenant(execution_context.tenant) do
+    case Tenant.normalize(execution_context.tenant) do
       {:ok, tenant} ->
         pipeline
         |> put_in([Access.key(:config), Access.key(:tenant)], tenant)
@@ -119,15 +117,6 @@ defmodule Dobro.App.CommandHandler.Pipeline do
     end
   end
 
-  defp resolve_tenant(nil),
-    do: {:error, Error.new(:tenant_required, description: "Tenant context is required")}
-
-  defp resolve_tenant(%GlobalContext{} = tenant), do: {:ok, tenant}
-
-  defp resolve_tenant(%TenantContext{} = tenant), do: Tenant.normalize(tenant)
-
-  defp resolve_tenant(_tenant),
-    do: {:error, Error.new(:tenant_required, description: "Tenant context is required")}
 
   def put_result(pipeline, result) do
     put_in(pipeline.state.result, result)

@@ -19,12 +19,11 @@ defmodule Dobro.Tenant do
   Ensures a tenant context has both `:id` and `:identifier` when a resolver is configured.
 
   `%GlobalContext{}` is returned unchanged. Complete contexts are returned as-is.
-  `nil` is an error: a missing tenant is not the global context.
+  Anything else, `nil` included, is a `:tenant_required` error: a missing
+  tenant is not the global context.
   Incomplete contexts are enriched via the configured `Dobro.Tenant.Resolver`.
   """
-  @spec normalize(TenantContext.t() | GlobalContext.t() | nil) ::
-          {:ok, TenantContext.t() | GlobalContext.t()} | {:error, term()}
-  def normalize(nil), do: {:error, Error.new(:tenant_required)}
+  @spec normalize(term()) :: {:ok, TenantContext.t() | GlobalContext.t()} | {:error, term()}
   def normalize(%GlobalContext{} = tenant), do: {:ok, tenant}
 
   def normalize(%TenantContext{id: id, identifier: identifier} = tenant)
@@ -44,6 +43,9 @@ defmodule Dobro.Tenant do
         module.normalize(tenant) |> then(&ensure_id/1)
     end
   end
+
+  def normalize(_not_a_context),
+    do: {:error, Error.new(:tenant_required, description: "Tenant context is required")}
 
   @doc "Like `normalize/1`, but raises on failure."
   @spec normalize!(TenantContext.t() | nil) :: TenantContext.t() | nil

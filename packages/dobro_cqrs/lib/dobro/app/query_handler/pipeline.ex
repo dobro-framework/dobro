@@ -8,8 +8,6 @@ defmodule Dobro.App.QueryHandler.Pipeline do
   alias Dobro.App.ResultCaster
   alias Dobro.App.ExecutionContext
   alias Dobro.App.QueryHandler.State
-  alias Dobro.App.Auth.GlobalContext
-  alias Dobro.App.Auth.TenantContext
   alias Dobro.App.ScopePolicy
   alias Dobro.Infra.Data.ReadRepo
   alias Dobro.Pipeline
@@ -39,7 +37,7 @@ defmodule Dobro.App.QueryHandler.Pipeline do
   def setup_scope(%Pipeline{} = pipeline) do
     execution_context = Map.get(pipeline.config, :execution_context, %ExecutionContext{})
 
-    case resolve_tenant(execution_context.tenant) do
+    case Tenant.normalize(execution_context.tenant) do
       {:ok, tenant} ->
         pipeline
         |> put_in([Access.key(:config), Access.key(:tenant)], tenant)
@@ -53,14 +51,6 @@ defmodule Dobro.App.QueryHandler.Pipeline do
     end
   end
 
-  defp resolve_tenant(nil),
-    do: {:error, Dobro.Error.new(:tenant_required, description: "Tenant context is required")}
-
-  defp resolve_tenant(%GlobalContext{} = tenant), do: {:ok, tenant}
-  defp resolve_tenant(%TenantContext{} = tenant), do: Tenant.normalize(tenant)
-
-  defp resolve_tenant(_tenant),
-    do: {:error, Dobro.Error.new(:tenant_required, description: "Tenant context is required")}
 
   defp normalize_error_message(%Dobro.Error{reason: _reason, description: description})
        when is_binary(description) and description != "" do
