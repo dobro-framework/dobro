@@ -186,6 +186,12 @@ defmodule Dobro.App.CommandHandler.Pipeline do
     end)
   end
 
+  @doc """
+  Adds a response signal to the command's result (e.g. `SignedIn`, which the
+  web layer turns into a cookie). Signals are not domain events: they are not
+  versioned, stored or published. Domain state changes go through the
+  aggregate (`add_event`, `defapply`).
+  """
   def emit(%Pipeline{} = pipeline, event_function, _opts \\ []) do
     bind(pipeline, fn pipeline ->
       put_in(pipeline.state, %{
