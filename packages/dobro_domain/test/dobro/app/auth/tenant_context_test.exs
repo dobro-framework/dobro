@@ -4,8 +4,8 @@ defmodule Dobro.App.Auth.TenantContextTest do
   alias Dobro.App.Auth.TenantContext
 
   describe "partition_key/1" do
-    test "nil tenant is global" do
-      assert TenantContext.partition_key(nil) == "global"
+    test "a nil tenant has no partition: it is not global" do
+      assert_raise FunctionClauseError, fn -> apply(TenantContext, :partition_key, [nil]) end
     end
 
     test "keys by immutable tenant id" do

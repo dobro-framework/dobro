@@ -126,7 +126,6 @@ defmodule Dobro.App.EventStore do
     DomainEventCodec.decode(payload)
   end
 
-  defp tenant_partition(nil), do: Tenant.partition_key!(nil)
 
   defp tenant_partition(%Dobro.App.Auth.GlobalContext{}), do: "global"
 
@@ -136,7 +135,10 @@ defmodule Dobro.App.EventStore do
     Tenant.partition_key!(TenantContext.new(tenant))
   end
 
-  defp tenant_partition(tenant), do: to_string(tenant)
+  defp tenant_partition(tenant) do
+    raise ArgumentError,
+          "a stream needs a tenant or %GlobalContext{}, got: #{inspect(tenant)}"
+  end
 
   defp identity_identifier(nil), do: "none"
 

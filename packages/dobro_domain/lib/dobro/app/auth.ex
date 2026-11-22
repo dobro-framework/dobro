@@ -77,8 +77,7 @@ defmodule Dobro.App.Auth do
     renamed while actors are running. Identifier-only contexts must be normalized via
     `Dobro.Tenant.normalize/1` first.
     """
-    @spec partition_key(t() | nil) :: String.t()
-    def partition_key(nil), do: "global"
+    @spec partition_key(t()) :: String.t()
 
     def partition_key(%__MODULE__{id: id}) when not is_nil(id), do: "id:#{id}"
 

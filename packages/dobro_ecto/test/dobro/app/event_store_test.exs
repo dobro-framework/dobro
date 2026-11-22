@@ -80,8 +80,11 @@ defmodule Dobro.App.EventStoreTest do
                )
     end
 
-    test "nil tenant uses the global partition" do
-      assert EventStore.stream_id(SampleAggregate, nil, %{id: 1}) == "sample/global/id:1"
+    test "the global context uses the global partition; nil is refused" do
+      assert EventStore.stream_id(SampleAggregate, Dobro.App.Auth.GlobalContext.new(), %{id: 1}) ==
+               "sample/global/id:1"
+
+      assert_raise ArgumentError, fn -> EventStore.stream_id(SampleAggregate, nil, %{id: 1}) end
     end
   end
 end

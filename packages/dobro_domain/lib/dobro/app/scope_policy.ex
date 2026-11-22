@@ -5,7 +5,7 @@ defmodule Dobro.App.ScopePolicy do
   """
 
   alias Dobro.App.Auth.{GlobalContext, TenantContext}
-  alias Dobro.Infra.Data.ReadRepo.{SchemaStrategy, TenantIdStrategy}
+  alias Dobro.Infra.Data.ReadRepo.SchemaStrategy
 
   defmodule Error do
     @moduledoc false
@@ -21,7 +21,7 @@ defmodule Dobro.App.ScopePolicy do
       case tenant do
         %GlobalContext{} -> :global
         %TenantContext{} -> :tenant
-        _ -> :global
+        other -> raise Error, message: "a tenant or global context is required, got: #{inspect(other)}"
       end
 
     allowed_scopes = repo.__allowed_scopes__()
@@ -40,11 +40,6 @@ defmodule Dobro.App.ScopePolicy do
         raise Error,
           message:
             "#{inspect(repo)} uses schema tenant strategy and requires a tenant context"
-
-      strategy in [SchemaStrategy, TenantIdStrategy] and is_nil(tenant) ->
-        raise Error,
-          message:
-            "#{inspect(repo)} requires a resolved tenant for strategy #{inspect(strategy)}"
 
       true ->
         :ok
