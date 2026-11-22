@@ -471,38 +471,10 @@ defmodule Dobro.AI.Agent do
     {:call, name, ApiToolExecutor.cache_key_for_tool(name, args, ctx)}
   end
 
-  defp duplicate_tool_key(%{role: :tool, tool_call_id: id, content: content}, call_keys)
-       when is_binary(id) do
-    case Map.get(call_keys, id) do
-      key when not is_nil(key) -> key
-      _ -> duplicate_tool_key_from_content(content)
-    end
-  end
-
-  defp duplicate_tool_key(%{role: :tool, content: content}, _call_keys) when is_binary(content) do
-    duplicate_tool_key_from_content(content)
-  end
+  defp duplicate_tool_key(%{role: :tool, tool_call_id: id}, call_keys) when is_binary(id),
+    do: Map.get(call_keys, id)
 
   defp duplicate_tool_key(_message, _call_keys), do: nil
-
-  defp duplicate_tool_key_from_content(content) when is_binary(content) do
-    case Jason.decode(content) do
-      {:ok, payload} when is_map(payload) ->
-        case tool_payload_key(payload) do
-          nil -> nil
-          key -> {:tool, key}
-        end
-
-      _ ->
-        nil
-    end
-  end
-
-  defp duplicate_tool_key_from_content(_), do: nil
-
-  defp tool_payload_key(%{"id" => id, "values" => _}), do: {"tenant_management_archive_get_entry", id}
-  defp tool_payload_key(%{id: id, values: _}), do: {"tenant_management_archive_get_entry", id}
-  defp tool_payload_key(_), do: nil
 
   defp drop_orphan_assistant_tool_calls(messages) do
     tool_call_ids =

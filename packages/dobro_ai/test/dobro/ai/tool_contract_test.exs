@@ -24,6 +24,7 @@ defmodule Dobro.AI.ToolContractTest do
   defmodule ArchiveApi do
     def __queries__(:list_imports), do: {ListImportsQuery, []}
     def __queries__(:get_entry), do: {GetEntryQuery, []}
+    def __queries__(_command), do: nil
   end
 
   test "required_fields reads schema metadata" do
@@ -39,8 +40,15 @@ defmodule Dobro.AI.ToolContractTest do
   end
 
   test "classify_success detects empty list results" do
-    assert :not_found = ToolContract.classify_success(%{items: []}, "demo_list")
-    assert :ok = ToolContract.classify_success(%{items: [%{id: 1}]}, "demo_list")
+    assert :not_found = ToolContract.classify_success(%{items: []}, {ArchiveApi, :list_imports})
+
+    assert :ok =
+             ToolContract.classify_success(%{items: [%{id: 1}]}, {ArchiveApi, :list_imports})
+  end
+
+  test "classify_success treats no record from a query, not a command, as not found" do
+    assert :not_found = ToolContract.classify_success(nil, {ArchiveApi, :get_entry})
+    assert :ok = ToolContract.classify_success(nil, {ArchiveApi, :delete_entry})
   end
 
   test "halt_result? recognizes contract halt payloads" do

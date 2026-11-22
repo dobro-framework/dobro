@@ -96,12 +96,23 @@ defmodule Dobro.AI.ToolContract do
     }
   end
 
-  @doc "Classifies a successful API result; returns `:not_found` when a lookup clearly matched nothing."
-  @spec classify_success(term(), String.t()) :: :ok | :not_found
-  def classify_success(%{items: items}, _tool_name) when is_list(items) and items == [], do: :not_found
-  def classify_success(%{"items" => items}, _tool_name) when is_list(items) and items == [], do: :not_found
-  def classify_success(nil, "tenant_management_archive_get_entry"), do: :not_found
-  def classify_success(_result, _tool_name), do: :ok
+  @doc """
+  Classifies a successful API result: `:not_found` when a lookup clearly
+  matched nothing (an empty list, or no record from a query).
+  """
+  @spec classify_success(term(), {module(), atom()}) :: :ok | :not_found
+  def classify_success(%{items: []}, _route_ref), do: :not_found
+  def classify_success(%{"items" => []}, _route_ref), do: :not_found
+
+  def classify_success(nil, {api_module, route_name}) do
+    Code.ensure_loaded(api_module)
+
+    if function_exported?(api_module, :__queries__, 1) and api_module.__queries__(route_name),
+      do: :not_found,
+      else: :ok
+  end
+
+  def classify_success(_result, _route_ref), do: :ok
 
   defp route_schema_module(api_module, route_name) do
     Code.ensure_loaded(api_module)
@@ -153,9 +164,7 @@ defmodule Dobro.AI.ToolContract do
   end
 
   defp human_tool(name) when is_binary(name) do
-    name
-    |> String.replace_prefix("tenant_management_", "")
-    |> String.replace("_", " ")
+    String.replace(name, "_", " ")
   end
 
   defp args_summary(args) when map_size(args) == 0, do: ""

@@ -43,7 +43,7 @@ defmodule Dobro.AI.ApiToolExecutor do
          :ok <- validate_contract(contract_driven?, route_ref, args, name) do
       route_ref
       |> apply_route(args, execution_context_for_route(route_ref, execution_context))
-      |> encode_api_result(name, args, contract_driven?)
+      |> encode_api_result(route_ref, name, args, contract_driven?)
     else
       {:error, {:contract, payload}} -> {:ok, Jason.encode!(payload)}
       {:error, reason} -> {:ok, encode_failure(reason)}
@@ -124,8 +124,8 @@ defmodule Dobro.AI.ApiToolExecutor do
     end
   end
 
-  defp encode_api_result({:ok, result}, name, args, contract_driven?) do
-    if contract_driven? and ToolContract.classify_success(result, name) == :not_found do
+  defp encode_api_result({:ok, result}, route_ref, name, args, contract_driven?) do
+    if contract_driven? and ToolContract.classify_success(result, route_ref) == :not_found do
       args_json = args |> stringify_keys() |> Map.new()
       {:ok, Jason.encode!(ToolContract.not_found_payload(name, args_json))}
     else
@@ -133,12 +133,12 @@ defmodule Dobro.AI.ApiToolExecutor do
     end
   end
 
-  defp encode_api_result({:error, errors}, _name, _args, _contract_driven?)
+  defp encode_api_result({:error, errors}, _route_ref, _name, _args, _contract_driven?)
        when is_list(errors) do
     {:ok, Jason.encode!(%{ok: false, errors: Enum.map(errors, &encode_error/1)})}
   end
 
-  defp encode_api_result({:error, error}, _name, _args, _contract_driven?) do
+  defp encode_api_result({:error, error}, _route_ref, _name, _args, _contract_driven?) do
     {:ok, Jason.encode!(%{ok: false, error: encode_error(error)})}
   end
 
@@ -225,7 +225,7 @@ defmodule Dobro.AI.ApiToolExecutor do
   def cache_key_for_tool(name, args, execution_context) when is_map(args) and is_binary(name) do
     args
     |> normalize_tool_args(execution_context, true)
-    |> cache_key_subset(name)
+    |> without_paging()
     |> maybe_put_selection(args)
     |> sorted_map()
     |> Jason.encode!()
@@ -409,23 +409,16 @@ defmodule Dobro.AI.ApiToolExecutor do
 
   defp field_atom(name) when is_atom(name), do: name
 
-  defp cache_key_subset(args, "tenant_management_archive_list_imports") do
-    query = Map.get(args, :query, %{})
-    query_for_cache = Map.drop(query, [:page, :page_size, "page", "page_size"])
+  # Paging through a list repeats one call: another page is not another call.
+  defp without_paging(args) do
+    case Map.get(args, :query) do
+      query when is_map(query) ->
+        Map.put(args, :query, Map.drop(query, [:page, :page_size, "page", "page_size"]))
 
-    args
-    |> Map.take([:tenant_id])
-    |> Map.put(:query, query_for_cache)
+      _ ->
+        args
+    end
   end
-
-  defp cache_key_subset(args, "tenant_management_archive_list_entries") do
-    query = Map.get(args, :query) || %{}
-    query_for_cache = Map.drop(query, [:page, :page_size, "page", "page_size"])
-    %{query: query_for_cache}
-  end
-
-  defp cache_key_subset(args, "tenant_management_archive_get_entry"), do: Map.take(args, [:id])
-  defp cache_key_subset(args, _name), do: args
 
   defp sorted_map(map) when is_map(map) do
     map
