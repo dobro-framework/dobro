@@ -62,6 +62,33 @@ defmodule Dobro.Infra.Data.WriteRepo do
   alias Dobro.Infra.Data.WriteRepo.Definition
   alias Dobro.Infra.SchemaPrefix
 
+  @doc """
+  Field errors for a changeset that validation or the database refused, so a
+  raw `Ecto.Changeset` (with the values it holds) never reaches a client.
+  """
+  @spec changeset_errors(Ecto.Changeset.t()) :: [Error.t()]
+  def changeset_errors(%Ecto.Changeset{} = changeset) do
+    changeset
+    |> Ecto.Changeset.traverse_errors(&interpolate/1)
+    |> Enum.flat_map(fn
+      {field, messages} when is_list(messages) ->
+        Enum.map(messages, &Error.new(:invalid, path: field, description: &1))
+
+      {field, _nested} ->
+        [Error.new(:invalid, path: field)]
+    end)
+  end
+
+  defp interpolate({message, opts}) do
+    Enum.reduce(opts, message, fn
+      {key, value}, acc when is_binary(value) or is_number(value) or is_atom(value) ->
+        String.replace(acc, "%{#{key}}", to_string(value))
+
+      _, acc ->
+        acc
+    end)
+  end
+
   defmodule Context do
     @moduledoc """
     Context for write operations

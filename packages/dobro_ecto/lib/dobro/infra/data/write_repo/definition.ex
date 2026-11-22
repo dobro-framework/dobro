@@ -12,7 +12,9 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
 
   @doc "Returns quoted write-repo functions for the given `opts`."
   def functions(opts) do
-    {strategy_module, strategy_opts} = DeleteStrategy.resolve(Keyword.get(opts, :on_delete, :hard_delete))
+    {strategy_module, strategy_opts} =
+      DeleteStrategy.resolve(Keyword.get(opts, :on_delete, :hard_delete))
+
     repo_module = Keyword.fetch!(opts, :repo_module)
     {mapper_setup_ast, preloads} = Mappings.resolve(opts, repo_module)
     tenant_strategy_module = strategy_module_for(Keyword.get(opts, :tenant_strategy))
@@ -121,7 +123,11 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
           |> maybe_preload(opts)
           |> to_unit_of_work()
         else
-          {:error, error} -> {:error, error}
+          {:error, %Ecto.Changeset{} = cs} ->
+            {:error, Dobro.Infra.Data.WriteRepo.changeset_errors(cs)}
+
+          {:error, error} ->
+            {:error, error}
         end
       end
 
@@ -160,7 +166,7 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
               if stale_changeset?(cs) do
                 {:error, concurrent_modification_error()}
               else
-                {:error, cs}
+                {:error, Dobro.Infra.Data.WriteRepo.changeset_errors(cs)}
               end
 
             {:error, :stale} ->

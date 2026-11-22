@@ -52,13 +52,11 @@ defmodule Dobro.AI.ApiToolExecutor do
     error in Dobro.App.Scope.Error ->
       {:ok, encode_failure(%{reason: :scope_error, message: Exception.message(error)})}
 
+    # The model is a third party: log the internals, return only the reason.
     error ->
-      {:ok,
-       encode_failure(%{
-         reason: :execution_error,
-         message: Exception.message(error),
-         type: error.__struct__ |> Module.split() |> List.last()
-       })}
+      require Logger
+      Logger.error("AI tool #{name} failed: " <> Exception.format(:error, error, __STACKTRACE__))
+      {:ok, encode_failure(%{reason: :execution_error})}
   end
 
   # The model chose this route, not the caller: authorize it against the

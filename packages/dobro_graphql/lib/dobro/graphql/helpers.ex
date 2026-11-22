@@ -69,7 +69,12 @@ defmodule Dobro.Graphql.Helpers do
 
     def to_absinthe_error(%{message: _} = error), do: error
 
-    def to_absinthe_error(error), do: %{message: inspect(error)}
+    # Anything else is unexpected: log it, never send its internals.
+    def to_absinthe_error(error) do
+      require Logger
+      Logger.error("Unexpected error returned to GraphQL: #{inspect(error)}")
+      %{message: "internal server error", code: :internal_error}
+    end
 
     defp format_query_error(error) do
       error
@@ -91,7 +96,7 @@ defmodule Dobro.Graphql.Helpers do
       |> String.replace("_", " ")
     end
 
-    defp humanize_reason(reason), do: inspect(reason)
+    defp humanize_reason(_reason), do: "unknown error"
   end
 
   defmodule Mutation do
@@ -125,7 +130,9 @@ defmodule Dobro.Graphql.Helpers do
     def payload({:ok, _} = result), do: result
 
     def payload(other) do
-      Logger.error("Unexpected mutation resolver result: #{inspect(other, pretty: true, limit: 50)}")
+      Logger.error(
+        "Unexpected mutation resolver result: #{inspect(other, pretty: true, limit: 50)}"
+      )
 
       {:error,
        [
@@ -156,8 +163,9 @@ defmodule Dobro.Graphql.Helpers do
 
     # Prefer explicit copy; otherwise fall back to a readable reason so clients
     # that only select `message` (and do not translate `code`) are not blank.
-    defp human_description(description, _reason) when is_binary(description) and description != "",
-      do: description
+    defp human_description(description, _reason)
+         when is_binary(description) and description != "",
+         do: description
 
     defp human_description(_description, reason) when is_atom(reason) and not is_nil(reason) do
       reason
