@@ -47,7 +47,7 @@ defmodule Dobro.App.QueryHandler do
     quote location: :keep do
       @behaviour Dobro.App.QueryHandler
 
-      import Dobro.App.QueryHandler, only: [handle: 2, handle: 3, handle: 4]
+      import Dobro.App.QueryHandler, only: [handle: 2, handle: 4]
 
       Module.register_attribute(__MODULE__, :dobro_handles, accumulate: true)
       @before_compile Dobro.App.QueryHandler
@@ -97,21 +97,6 @@ defmodule Dobro.App.QueryHandler do
       # `{query_module, repo_fn}` for each `handle Query, :repo_fn`, for tooling
       # such as `Dobro.Testing.QueryCoverage`. Block handlers are not listed.
       def __handles__, do: Enum.reverse(@dobro_handles)
-    end
-  end
-
-  defmacro handle(query_module, query_var, do: block) do
-    quote location: :keep do
-      def execute(%unquote(query_module){} = unquote(query_var)) do
-        unquote(block)
-      end
-
-      def execute(
-            %unquote(query_module){} = unquote(query_var),
-            %ExecutionContext{} = execution_context
-          ) do
-        execute(unquote(query_var))
-      end
     end
   end
 

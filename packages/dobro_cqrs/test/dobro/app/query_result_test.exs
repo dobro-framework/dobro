@@ -31,7 +31,7 @@ defmodule Dobro.App.QueryResultTest do
     end
 
     query_handler Handler do
-      handle GetItem, query do
+      handle GetItem, query, _context do
         pipeline(query)
         |> put_result(%{id: query.id, name: "Widget"})
         |> finalize(:result)
@@ -47,7 +47,8 @@ defmodule Dobro.App.QueryResultTest do
 
   test "query handler casts the payload to the query result type" do
     {:ok, query} = ExampleQueries.GetItem.new(%{id: 7})
-    assert {:ok, %ExampleQueries.Item{id: 7, name: "Widget"}} = ExampleQueries.Handler.execute(query)
+    assert {:ok, %ExampleQueries.Item{id: 7, name: "Widget"}} =
+             ExampleQueries.Handler.execute(query, %Dobro.App.ExecutionContext{})
   end
 
   test "ResultCaster is a no-op when the value is already the result struct" do

@@ -176,14 +176,6 @@ defmodule Dobro.App.CommandHandler do
     end
   end
 
-  defmacro handle(command_module, command_var, do: block) do
-    quote do
-      def execute(%unquote(command_module){} = unquote(command_var)) do
-        unquote(block)
-      end
-    end
-  end
-
   defmacro handle(command_module, command_var, execution_context_var, do: block) do
     quote do
       def execute(
