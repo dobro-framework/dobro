@@ -64,7 +64,7 @@ defmodule Dobro.Runtime.DomainEventPoller do
 
   @impl GenServer
   def init(opts) do
-    state = opts |> Map.new() |> Map.put(:timer, nil)
+    state = opts |> Map.new() |> Map.merge(%{timer: nil, subscribed?: false})
     {:ok, schedule(state)}
   end
 
@@ -72,7 +72,8 @@ defmodule Dobro.Runtime.DomainEventPoller do
   def handle_info(message, state) when message in [:poll, :notify] do
     flush_notify()
 
-    if drain(state, @drain_loops) == :more, do: send(self(), :notify)
+    {result, state} = drain(state, @drain_loops)
+    if result == :more, do: send(self(), :notify)
 
     state = if message == :poll, do: schedule(state), else: state
     {:noreply, state}
@@ -80,16 +81,17 @@ defmodule Dobro.Runtime.DomainEventPoller do
 
   @impl GenServer
   def handle_call(:drain, _from, state) do
-    {:reply, drain(state, 50), state}
+    {result, state} = drain(state, @drain_loops)
+    {:reply, result, state}
   end
 
-  defp drain(_state, 0), do: :more
+  # Each loop delivers one batch; a full batch may mean more are waiting.
+  defp drain(state, 0), do: {:more, state}
 
   defp drain(state, remaining) do
     case safe_poll(state) do
-      :idle -> :ok
-      :ok -> drain(state, remaining - 1)
-      _ -> :ok
+      {:ok, state} -> drain(state, remaining - 1)
+      {_idle_or_error, state} -> {:ok, state}
     end
   end
 
@@ -106,42 +108,53 @@ defmodule Dobro.Runtime.DomainEventPoller do
   rescue
     error ->
       Logger.warning("domain poller failed: #{Exception.message(error)}")
-      :error
+      {:error, state}
   catch
     kind, reason ->
       Logger.warning("domain poller failed: #{inspect({kind, reason})}")
-      :error
+      {:error, state}
   end
 
-  defp poll(%{handler: handler, stream: stream}) do
+  defp poll(%{handler: handler, stream: stream} = state) do
     key = {:domain_poller, handler, stream}
 
     case ActorLock.try_acquire(key, self()) do
       :ok ->
         try do
-          deliver(handler, stream)
+          deliver(ensure_subscription(state))
         after
           ActorLock.release(key)
         end
 
       _ ->
-        :idle
+        {:idle, state}
     end
   end
 
-  defp deliver(handler, stream) do
+  # Once per process, unless its row goes away.
+  defp ensure_subscription(%{subscribed?: true} = state), do: state
+
+  defp ensure_subscription(%{handler: handler, stream: stream} = state) do
     Repo.transaction(fn ->
       IntegrationOutbox.ensure_subscription(handler, "domain", stream, nil)
     end)
 
+    %{state | subscribed?: true}
+  end
+
+  defp deliver(%{handler: handler, stream: stream} = state, recreate? \\ true) do
     case IntegrationOutbox.get_subscription(to_string(handler), "domain", stream) do
+      # Its row went away (e.g. a reset): subscribe again, once.
+      nil when recreate? ->
+        deliver(ensure_subscription(%{state | subscribed?: false}), false)
+
       nil ->
-        :idle
+        {:idle, state}
 
       subscription ->
         case next_rows(stream, subscription) do
-          [] -> :idle
-          rows -> walk(handler, stream, rows)
+          [] -> {:idle, state}
+          rows -> {walk(handler, stream, rows), state}
         end
     end
   end
@@ -171,7 +184,22 @@ defmodule Dobro.Runtime.DomainEventPoller do
     Repo.all(base)
   end
 
-  defp walk(handler, stream, [row | _rest]) do
+  # Delivers the batch in order, stopping at the first failure (its row is
+  # retried next time). Rows every handler has passed are purged once.
+  defp walk(handler, stream, rows) do
+    {result, delivered} =
+      Enum.reduce_while(rows, {:ok, 0}, fn row, {:ok, delivered} ->
+        case deliver_row(handler, stream, row) do
+          :ok -> {:cont, {:ok, delivered + 1}}
+          :error -> {:halt, {:error, delivered}}
+        end
+      end)
+
+    if delivered > 0, do: purge_passed(stream)
+    result
+  end
+
+  defp deliver_row(handler, stream, row) do
     event = DomainEventCodec.decode(row.event_payload)
 
     result =
@@ -196,12 +224,7 @@ defmodule Dobro.Runtime.DomainEventPoller do
         end
       )
 
-    if result == :ok or match?({:dead_letter, _}, result) do
-      purge_passed(stream)
-      :ok
-    else
-      :error
-    end
+    if result == :ok or match?({:dead_letter, _}, result), do: :ok, else: :error
   end
 
   defp purge_passed(stream) do
