@@ -15,9 +15,14 @@ defmodule Dobro.App.ScopePolicy do
   def validate_context!(tenant, repo) do
     mode =
       case tenant do
-        %GlobalContext{} -> :global
-        %TenantContext{} -> :tenant
-        other -> raise Error, message: "a tenant or global context is required, got: #{inspect(other)}"
+        %GlobalContext{} ->
+          :global
+
+        %TenantContext{} ->
+          :tenant
+
+        other ->
+          raise Error, message: "a tenant or global context is required, got: #{inspect(other)}"
       end
 
     allowed_scopes = repo.__allowed_scopes__()
@@ -34,8 +39,7 @@ defmodule Dobro.App.ScopePolicy do
     cond do
       match?(%GlobalContext{}, tenant) and strategy == SchemaStrategy ->
         raise Error,
-          message:
-            "#{inspect(repo)} uses schema tenant strategy and requires a tenant context"
+          message: "#{inspect(repo)} uses schema tenant strategy and requires a tenant context"
 
       true ->
         :ok

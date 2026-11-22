@@ -46,7 +46,8 @@ defmodule Dobro.App.Command.Strategy do
     %__MODULE__{
       execution: ExecutionStrategy.resolve(lookup(:execution_strategy, merged_opts)),
       persistence: PersistenceStrategy.resolve(lookup(:persistence_strategy, merged_opts)),
-      event_delivery: EventDeliveryStrategy.resolve(lookup(:event_delivery_strategy, merged_opts)),
+      event_delivery:
+        EventDeliveryStrategy.resolve(lookup(:event_delivery_strategy, merged_opts)),
       after_persist: Keyword.get(merged_opts, :after_persist)
     }
   end

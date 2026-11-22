@@ -184,7 +184,9 @@ defmodule Dobro.App.QueryHandler.Pipeline do
   defp scope_tenant(%{tenant: tenant}), do: tenant
   defp scope_tenant(_), do: nil
 
-  defp selection_context?(%ExecutionContext{selection: selection}) when not is_nil(selection), do: true
+  defp selection_context?(%ExecutionContext{selection: selection}) when not is_nil(selection),
+    do: true
+
   defp selection_context?(_), do: false
 
   defp maybe_validate_scope!(%{tenant: tenant}, repo) when not is_nil(tenant) do

@@ -22,7 +22,15 @@ defmodule Dobro.AI.Infra.SessionSchema do
 
   def changeset(struct, attrs) do
     struct
-    |> cast(attrs, [:user_id, :tenant_id, :context_type, :context_key, :messages, :status, :metadata])
+    |> cast(attrs, [
+      :user_id,
+      :tenant_id,
+      :context_type,
+      :context_key,
+      :messages,
+      :status,
+      :metadata
+    ])
     |> validate_required([:user_id, :context_type, :context_key, :messages, :status])
   end
 end

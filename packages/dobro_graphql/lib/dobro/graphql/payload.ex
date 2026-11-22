@@ -31,14 +31,16 @@ defmodule Dobro.Graphql.Payload do
           description: "A list of failed validations. May be blank or null if mutation succeeded."
 
         field :result, unquote(result_object_name),
-          description: "The object created/updated/deleted by the mutation. May be null if mutation failed."
+          description:
+            "The object created/updated/deleted by the mutation. May be null if mutation failed."
       end
     end
   end
 
   object :validation_message do
     field :field, :string,
-      description: "The input field the error applies to. Null when the error is not for one field."
+      description:
+        "The input field the error applies to. Null when the error is not for one field."
 
     field :message, :string,
       description: "A message suitable for display. Match on code when the text is not stable."

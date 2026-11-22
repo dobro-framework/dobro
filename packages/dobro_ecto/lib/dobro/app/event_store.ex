@@ -112,7 +112,8 @@ defmodule Dobro.App.EventStore do
       {:ok, nil}
     else
       events
-      |> Enum.reduce_while({:ok, struct(aggregate_module, version: 0)}, fn event, {:ok, aggregate} ->
+      |> Enum.reduce_while({:ok, struct(aggregate_module, version: 0)}, fn event,
+                                                                           {:ok, aggregate} ->
         case aggregate_module.apply(aggregate, event) do
           {:ok, next_aggregate} -> {:cont, {:ok, next_aggregate}}
           {:error, error} -> {:halt, {:error, error}}
@@ -125,7 +126,6 @@ defmodule Dobro.App.EventStore do
   defp decode_record(%DomainEventRecordSchema{event_payload: payload}) do
     DomainEventCodec.decode(payload)
   end
-
 
   defp tenant_partition(%Dobro.App.Auth.GlobalContext{}), do: "global"
 

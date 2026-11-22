@@ -64,7 +64,12 @@ defmodule Dobro.App.CommandHandler do
 
       # Full-arity execute_* stay on Pipeline for strategies/tests; handlers use macros above.
       import Dobro.App.CommandHandler.Pipeline,
-        except: [execute_command: 4, execute_aggregate: 3, execute_aggregate: 4, execute_aggregate: 5]
+        except: [
+          execute_command: 4,
+          execute_aggregate: 3,
+          execute_aggregate: 4,
+          execute_aggregate: 5
+        ]
     end
   end
 
@@ -213,8 +218,8 @@ defmodule Dobro.App.CommandHandler do
     unless Code.ensure_loaded?(command_module) and
              function_exported?(command_module, :__identity__, 0) do
       raise CompileError,
-            description:
-              "command #{inspect(command_module)} requires identity for execution_strategy: :actor"
+        description:
+          "command #{inspect(command_module)} requires identity for execution_strategy: :actor"
     end
   end
 end

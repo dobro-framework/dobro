@@ -74,7 +74,8 @@ defmodule Dobro.Infra.Data.WriteRepo.Mappings do
       end
 
       def put_in_dto(dto, key, value) when key in @mapped_fields do
-        {:ok, Dobro.Infra.Data.Mappings.put_field(dto, key, value, Map.fetch!(@field_mappings, key))}
+        {:ok,
+         Dobro.Infra.Data.Mappings.put_field(dto, key, value, Map.fetch!(@field_mappings, key))}
       end
     end
   end
@@ -90,12 +91,17 @@ defmodule Dobro.Infra.Data.WriteRepo.Mappings do
       @mapped_associations unquote(keys)
 
       def get_from_dto(dto, key) when key in @mapped_associations do
-        {:ok, Dobro.Infra.Data.Mappings.get_association(dto, Map.fetch!(@association_mappings, key))}
+        {:ok,
+         Dobro.Infra.Data.Mappings.get_association(dto, Map.fetch!(@association_mappings, key))}
       end
 
       def put_in_dto(dto, key, value) when key in @mapped_associations do
         {:ok,
-         Dobro.Infra.Data.Mappings.put_association(dto, value, Map.fetch!(@association_mappings, key))}
+         Dobro.Infra.Data.Mappings.put_association(
+           dto,
+           value,
+           Map.fetch!(@association_mappings, key)
+         )}
       end
     end
   end

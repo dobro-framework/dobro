@@ -62,4 +62,3 @@ defmodule Dobro.App.Command.StrategyTest do
     assert strategies.after_persist == fun
   end
 end
-

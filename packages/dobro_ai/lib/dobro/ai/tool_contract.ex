@@ -37,8 +37,9 @@ defmodule Dobro.AI.ToolContract do
 
   @doc "True when the tool result should stop the turn and ask the user."
   @spec halt_result?(map()) :: boolean()
-  def halt_result?(%{"ok" => false, "error" => %{"reason" => reason}}) when reason in @halt_reasons,
-    do: true
+  def halt_result?(%{"ok" => false, "error" => %{"reason" => reason}})
+      when reason in @halt_reasons,
+      do: true
 
   def halt_result?(%{"ok" => false, "reason" => reason}) when reason in @halt_reasons, do: true
 
@@ -46,14 +47,19 @@ defmodule Dobro.AI.ToolContract do
 
   @doc "User-facing message for a halt tool result."
   @spec halt_message(map(), String.t(), map()) :: String.t()
-  def halt_message(%{"message" => message}, _tool_name, _args) when is_binary(message) and message != "",
-    do: message
+  def halt_message(%{"message" => message}, _tool_name, _args)
+      when is_binary(message) and message != "",
+      do: message
 
   def halt_message(%{"ok" => false, "error" => %{"message" => message}}, _tool_name, _args)
       when is_binary(message) and message != "",
       do: message
 
-  def halt_message(%{"ok" => false, "reason" => "missing_required", "fields" => fields}, tool_name, _args)
+  def halt_message(
+        %{"ok" => false, "reason" => "missing_required", "fields" => fields},
+        tool_name,
+        _args
+      )
       when is_list(fields) do
     noun = if length(fields) == 1, do: "field", else: "fields"
     pronoun = if length(fields) == 1, do: "it", else: "them"

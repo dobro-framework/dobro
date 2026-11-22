@@ -12,10 +12,12 @@ defmodule Dobro.Runtime.Integration.DeliveryTest do
   defmodule AfterSuccess do
     def __ack__, do: :after_success
     def handle(%{fail: true}), do: {:error, :nope}
+
     def handle(event) do
       if event.opened, do: send(event.test_pid, :tx_open)
       :ok
     end
+
     def after_commit(_event), do: send(self(), :after_commit)
   end
 

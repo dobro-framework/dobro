@@ -115,4 +115,3 @@ defmodule Dobro.App.Selection do
     match?({:module, _}, Code.ensure_loaded(type)) and Dobro.Enum.enum?(type)
   end
 end
-

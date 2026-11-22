@@ -184,10 +184,15 @@ defmodule Dobro.Runtime.DomainEventPoller do
           IntegrationOutbox.record_failure(handler, "domain", stream, reason)
         end,
         dead_letter: fn event, reason ->
-          Dobro.Infra.Data.IntegrationOutbox.dead_letter(handler, stream, %{
-            id: row.id,
-            payload: Map.from_struct(event)
-          }, reason)
+          Dobro.Infra.Data.IntegrationOutbox.dead_letter(
+            handler,
+            stream,
+            %{
+              id: row.id,
+              payload: Map.from_struct(event)
+            },
+            reason
+          )
         end
       )
 

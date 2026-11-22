@@ -54,7 +54,6 @@ defmodule Dobro.App.SelectionTest do
     assert selection.associations == %{}
   end
 
-
   test "leaf and nested projections both count as selected scalars" do
     projected = %{name: :leaf}
 

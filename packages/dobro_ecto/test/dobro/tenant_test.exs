@@ -55,7 +55,9 @@ defmodule Dobro.TenantTest do
   describe "normalize/1" do
     test "nil is an error, not the global context" do
       assert {:error, %Dobro.Error{reason: :tenant_required}} = Tenant.normalize(nil)
-      assert {:ok, %Dobro.App.Auth.GlobalContext{}} = Tenant.normalize(Dobro.App.Auth.GlobalContext.new())
+
+      assert {:ok, %Dobro.App.Auth.GlobalContext{}} =
+               Tenant.normalize(Dobro.App.Auth.GlobalContext.new())
     end
 
     test "id-only contexts are enriched by the resolver" do

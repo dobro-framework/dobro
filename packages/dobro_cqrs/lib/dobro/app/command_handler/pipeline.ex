@@ -119,13 +119,15 @@ defmodule Dobro.App.CommandHandler.Pipeline do
     end
   end
 
-  defp resolve_tenant(nil), do: {:error, Error.new(:tenant_required, description: "Tenant context is required")}
+  defp resolve_tenant(nil),
+    do: {:error, Error.new(:tenant_required, description: "Tenant context is required")}
 
   defp resolve_tenant(%GlobalContext{} = tenant), do: {:ok, tenant}
 
   defp resolve_tenant(%TenantContext{} = tenant), do: Tenant.normalize(tenant)
 
-  defp resolve_tenant(_tenant), do: {:error, Error.new(:tenant_required, description: "Tenant context is required")}
+  defp resolve_tenant(_tenant),
+    do: {:error, Error.new(:tenant_required, description: "Tenant context is required")}
 
   def put_result(pipeline, result) do
     put_in(pipeline.state.result, result)

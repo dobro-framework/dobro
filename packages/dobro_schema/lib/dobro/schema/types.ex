@@ -299,4 +299,3 @@ defmodule Dobro.Schema.Types do
     end
   end
 end
-

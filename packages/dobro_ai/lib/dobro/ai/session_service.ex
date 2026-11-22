@@ -46,7 +46,12 @@ defmodule Dobro.AI.SessionService do
   """
   @spec migrate(String.t(), String.t(), String.t(), ExecutionContext.t()) ::
           {:ok, session_view()} | {:error, :not_found | :actor_required | term()}
-  def migrate(context_type, from_context_key, to_context_key, %ExecutionContext{} = execution_context)
+  def migrate(
+        context_type,
+        from_context_key,
+        to_context_key,
+        %ExecutionContext{} = execution_context
+      )
       when is_binary(context_type) and is_binary(from_context_key) and is_binary(to_context_key) do
     with {:ok, user_id} <- user_id_from(execution_context),
          {:ok, session} <- Sessions.get(context_type, from_context_key, user_id),
@@ -65,7 +70,9 @@ defmodule Dobro.AI.SessionService do
       status: derived_status(session.status, question),
       messages: normalize_display_messages(Sessions.display_messages(session)),
       value: get_in(session.metadata || %{}, ["last_value"]),
-      assigns: get_in(session.metadata || %{}, ["last_assigns"]) || get_in(session.metadata || %{}, ["assigns"]),
+      assigns:
+        get_in(session.metadata || %{}, ["last_assigns"]) ||
+          get_in(session.metadata || %{}, ["assigns"]),
       question: question
     }
   end

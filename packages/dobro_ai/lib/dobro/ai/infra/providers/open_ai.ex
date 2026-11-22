@@ -69,7 +69,9 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
         do_responses_generate(messages, opts, attempt + 1)
 
       {:ok, %Tesla.Env{status: status, body: body}} when status in 400..499 ->
-        Logger.warning("openai.responses failed status=#{status} #{openai_error_description(status, body)}")
+        Logger.warning(
+          "openai.responses failed status=#{status} #{openai_error_description(status, body)}"
+        )
 
         if continuation_invalid?(status, body) and ProviderContinuation.valid?(continuation) do
           {:error,
@@ -126,7 +128,11 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
           body,
           :input,
           Enum.map(tool_results, fn %{call_id: call_id, output: output} ->
-            %{type: "function_call_output", call_id: call_id, output: ToolOutput.for_model(output)}
+            %{
+              type: "function_call_output",
+              call_id: call_id,
+              output: ToolOutput.for_model(output)
+            }
           end)
         )
 
@@ -156,7 +162,11 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
 
   defp format_responses_input_item(%{role: :assistant, content: content, tool_calls: tool_calls})
        when is_list(tool_calls) and tool_calls != [] do
-    %{role: "assistant", content: blank_to_nil(content), tool_calls: Enum.map(tool_calls, &format_tool_call/1)}
+    %{
+      role: "assistant",
+      content: blank_to_nil(content),
+      tool_calls: Enum.map(tool_calls, &format_tool_call/1)
+    }
   end
 
   defp format_responses_input_item(%{role: :assistant, content: content}) do
@@ -211,9 +221,15 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
     }
 
     cond do
-      result.tool_calls != nil -> {:ok, Map.put(result, :content, blank_to_nil(result.content))}
-      is_binary(result.content) and result.content != "" -> {:ok, Map.put(result, :tool_calls, nil)}
-      true -> {:ok, %{content: nil, tool_calls: nil, continuation: ProviderContinuation.openai_response(id)}}
+      result.tool_calls != nil ->
+        {:ok, Map.put(result, :content, blank_to_nil(result.content))}
+
+      is_binary(result.content) and result.content != "" ->
+        {:ok, Map.put(result, :tool_calls, nil)}
+
+      true ->
+        {:ok,
+         %{content: nil, tool_calls: nil, continuation: ProviderContinuation.openai_response(id)}}
     end
   end
 
@@ -295,7 +311,11 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
 
       {:ok, %Tesla.Env{status: 429, body: body}} when attempt < @max_rate_limit_retries ->
         sleep_ms = rate_limit_backoff_ms(body, attempt)
-        Logger.warning("openai.chat_completions rate_limited retry=#{attempt + 1} sleep_ms=#{sleep_ms}")
+
+        Logger.warning(
+          "openai.chat_completions rate_limited retry=#{attempt + 1} sleep_ms=#{sleep_ms}"
+        )
+
         Process.sleep(sleep_ms)
         do_chat_generate(messages, opts, attempt + 1)
 
@@ -424,7 +444,8 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
     %{content: String.trim(content), tool_calls: nil}
   end
 
-  defp parse_message(%{"tool_calls" => tool_calls}) when is_list(tool_calls) and tool_calls != [] do
+  defp parse_message(%{"tool_calls" => tool_calls})
+       when is_list(tool_calls) and tool_calls != [] do
     %{content: nil, tool_calls: Enum.map(tool_calls, &parse_tool_call/1)}
   end
 
@@ -458,7 +479,8 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
     }
   end
 
-  defp format_message(%{role: role, content: content}) when role in [:system, :user, :assistant] do
+  defp format_message(%{role: role, content: content})
+       when role in [:system, :user, :assistant] do
     %{role: Atom.to_string(role), content: content}
   end
 

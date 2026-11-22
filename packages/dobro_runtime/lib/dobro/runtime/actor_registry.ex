@@ -16,7 +16,11 @@ defmodule Dobro.Runtime.ActorRegistry do
   @doc "Resolves the configured actor registry module and options."
   @spec config() :: {module(), keyword()}
   def config do
-    case Application.get_env(:dobro_runtime, :actor_registry, {Dobro.Runtime.ActorRegistry.Local, []}) do
+    case Application.get_env(
+           :dobro_runtime,
+           :actor_registry,
+           {Dobro.Runtime.ActorRegistry.Local, []}
+         ) do
       {module, opts} when is_atom(module) and is_list(opts) -> {module, opts}
       module when is_atom(module) -> {module, []}
     end

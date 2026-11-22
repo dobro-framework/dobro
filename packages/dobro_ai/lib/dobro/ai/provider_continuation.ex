@@ -52,11 +52,14 @@ defmodule Dobro.AI.ProviderContinuation do
   def continuation_invalid?(%Dobro.Error{description: description}) when is_binary(description) do
     down = String.downcase(description)
 
-    Enum.any?([
-      "previous_response_id",
-      "response not found",
-      "invalid response"
-    ], &String.contains?(down, &1))
+    Enum.any?(
+      [
+        "previous_response_id",
+        "response not found",
+        "invalid response"
+      ],
+      &String.contains?(down, &1)
+    )
   end
 
   def continuation_invalid?(_), do: false

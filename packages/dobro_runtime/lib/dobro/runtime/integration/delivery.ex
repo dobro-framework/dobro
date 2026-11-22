@@ -40,16 +40,19 @@ defmodule Dobro.Runtime.Integration.Delivery do
     timeout = Keyword.get(opts, :timeout, @default_timeout)
 
     result =
-      transaction.(fn ->
-        case normalize_handle_result(handler.handle(to_handler_event(event))) do
-          {:ok, effects} ->
-            Keyword.fetch!(opts, :advance).()
-            {:ok, effects}
+      transaction.(
+        fn ->
+          case normalize_handle_result(handler.handle(to_handler_event(event))) do
+            {:ok, effects} ->
+              Keyword.fetch!(opts, :advance).()
+              {:ok, effects}
 
-          {:error, reason} ->
-            {:error, reason}
-        end
-      end, timeout: timeout)
+            {:error, reason} ->
+              {:error, reason}
+          end
+        end,
+        timeout: timeout
+      )
 
     case result do
       {:ok, {:ok, effects}} ->

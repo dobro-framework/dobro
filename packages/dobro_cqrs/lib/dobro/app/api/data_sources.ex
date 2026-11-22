@@ -98,7 +98,8 @@ defmodule Dobro.App.Api.DataSources do
     {:ok, route, Map.get(source, "args") || Map.get(source, :args) || %{}}
   end
 
-  defp source_parts(_), do: {:error, Error.new(:invalid_data_source, description: "route is required")}
+  defp source_parts(_),
+    do: {:error, Error.new(:invalid_data_source, description: "route is required")}
 
   defp fetch_route(registry, route_key) do
     case Map.fetch(registry, route_key) do

@@ -54,7 +54,9 @@ defmodule Dobro.Infra.Data.IntegrationOutbox do
     |> Repo.one()
   end
 
-  @spec next_after(integer(), pos_integer(), String.t() | nil) :: [IntegrationEventOutboxSchema.t()]
+  @spec next_after(integer(), pos_integer(), String.t() | nil) :: [
+          IntegrationEventOutboxSchema.t()
+        ]
   def next_after(position, limit, topic \\ nil) do
     IntegrationEventOutboxSchema
     |> where([row], row.position > ^position)
@@ -117,7 +119,9 @@ defmodule Dobro.Infra.Data.IntegrationOutbox do
       [row],
       row.handler_module == ^handler_module and row.log == ^log and row.pattern == ^pattern
     )
-    |> Repo.update_all(set: [last_position: position, failure_count: 0, last_error: nil, updated_at: now])
+    |> Repo.update_all(
+      set: [last_position: position, failure_count: 0, last_error: nil, updated_at: now]
+    )
 
     :ok
   end
@@ -170,7 +174,8 @@ defmodule Dobro.Infra.Data.IntegrationOutbox do
     IntegrationSubscriptionSchema
     |> where(
       [row],
-      row.handler_module == ^handler_module and row.log == "domain" and row.pattern == ^stream_name
+      row.handler_module == ^handler_module and row.log == "domain" and
+        row.pattern == ^stream_name
     )
     |> Repo.update_all(
       set: [

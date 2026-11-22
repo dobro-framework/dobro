@@ -42,7 +42,8 @@ defmodule Dobro.Infra.Data.ReadRepo.SoftDeleteFilterTest do
       SoftDeleteFilter.exclude_deleted(TemplateSchema, {Boolean, field: :deleted, value: true})
 
     status_query =
-      SoftDeleteFilter.exclude_deleted(TemplateSchema,
+      SoftDeleteFilter.exclude_deleted(
+        TemplateSchema,
         {Status, field: :status, value: "Deleted"}
       )
 

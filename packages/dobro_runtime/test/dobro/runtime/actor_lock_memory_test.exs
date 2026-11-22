@@ -38,6 +38,7 @@ defmodule Dobro.Runtime.ActorLock.MemoryTest do
       spawn(fn ->
         :ok = Memory.try_acquire(:test_key_2, self())
         send(parent, :locked)
+
         receive do
           :die -> :ok
         end

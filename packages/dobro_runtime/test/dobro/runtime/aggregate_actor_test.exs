@@ -9,7 +9,9 @@ defmodule Dobro.Runtime.AggregateActorTest do
 
   describe "actor_key/3" do
     test "global scope uses a global tenant partition" do
-      assert AggregateActor.actor_key(SampleAggregate, Dobro.App.Auth.GlobalContext.new(), %{id: 1}) ==
+      assert AggregateActor.actor_key(SampleAggregate, Dobro.App.Auth.GlobalContext.new(), %{
+               id: 1
+             }) ==
                {:aggregate_actor, SampleAggregate, "global", "id:1"}
     end
 

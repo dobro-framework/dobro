@@ -77,7 +77,19 @@ defmodule Dobro.AI.Agent do
     )
   end
 
-  defp loop(messages, _fallback, _ctx, _text_opts, max_steps, step, _needs_input?, _parse, _on_progress, _opts, _state)
+  defp loop(
+         messages,
+         _fallback,
+         _ctx,
+         _text_opts,
+         max_steps,
+         step,
+         _needs_input?,
+         _parse,
+         _on_progress,
+         _opts,
+         _state
+       )
        when step >= max_steps do
     {:error, {:max_steps_exceeded, messages}}
   end
@@ -103,15 +115,30 @@ defmodule Dobro.AI.Agent do
       build_generate_opts(text_opts, tools, step, messages, state)
 
     case text_generation().generate(messages, generate_opts) do
-      {:ok, %{content: content, tool_calls: nil} = result} when is_binary(content) and content != "" ->
-        finish(content, messages, needs_input?, parse_needs_input, result[:continuation] || state.continuation)
+      {:ok, %{content: content, tool_calls: nil} = result}
+      when is_binary(content) and content != "" ->
+        finish(
+          content,
+          messages,
+          needs_input?,
+          parse_needs_input,
+          result[:continuation] || state.continuation
+        )
 
       {:ok, %{tool_calls: tool_calls} = result} when is_list(tool_calls) and tool_calls != [] ->
         assistant = %{role: :assistant, content: nil, tool_calls: tool_calls}
         updated_messages = messages ++ [assistant]
         next_continuation = result[:continuation] || state.continuation
 
-        case execute_tool_calls(tool_calls, routes, ctx, updated_messages, on_progress, state.tool_cache, opts) do
+        case execute_tool_calls(
+               tool_calls,
+               routes,
+               ctx,
+               updated_messages,
+               on_progress,
+               state.tool_cache,
+               opts
+             ) do
           {:ok, messages_with_tools, tool_cache, tool_results} ->
             case after_tools(opts, messages_with_tools) do
               :complete ->
@@ -152,10 +179,22 @@ defmodule Dobro.AI.Agent do
         end
 
       {:ok, %{content: content} = result} when is_binary(content) and content != "" ->
-        finish(content, messages, needs_input?, parse_needs_input, result[:continuation] || state.continuation)
+        finish(
+          content,
+          messages,
+          needs_input?,
+          parse_needs_input,
+          result[:continuation] || state.continuation
+        )
 
       {:ok, result} ->
-        finish(Map.get(result, :content) || "", messages, needs_input?, parse_needs_input, result[:continuation] || state.continuation)
+        finish(
+          Map.get(result, :content) || "",
+          messages,
+          needs_input?,
+          parse_needs_input,
+          result[:continuation] || state.continuation
+        )
 
       {:error, %Dobro.Error{reason: :continuation_invalid}} ->
         retry_without_continuation(
@@ -205,8 +244,21 @@ defmodule Dobro.AI.Agent do
     )
   end
 
-  defp retry_without_continuation(_messages, _fallback, _ctx, _text_opts, _max, _step, _needs_input?, _parse, _on_progress, _opts, _state) do
-    {:error, %Dobro.Error{reason: :continuation_invalid, description: "Provider continuation expired"}}
+  defp retry_without_continuation(
+         _messages,
+         _fallback,
+         _ctx,
+         _text_opts,
+         _max,
+         _step,
+         _needs_input?,
+         _parse,
+         _on_progress,
+         _opts,
+         _state
+       ) do
+    {:error,
+     %Dobro.Error{reason: :continuation_invalid, description: "Provider continuation expired"}}
   end
 
   defp build_generate_opts(text_opts, tools, step, messages, state) do
@@ -218,7 +270,8 @@ defmodule Dobro.AI.Agent do
     base
   end
 
-  defp maybe_put_continuation(opts, nil, _step, _messages, _tool_results), do: Keyword.put(opts, :input_mode, :full)
+  defp maybe_put_continuation(opts, nil, _step, _messages, _tool_results),
+    do: Keyword.put(opts, :input_mode, :full)
 
   defp maybe_put_continuation(opts, continuation, _step, _messages, tool_results)
        when is_list(tool_results) and tool_results != [] do

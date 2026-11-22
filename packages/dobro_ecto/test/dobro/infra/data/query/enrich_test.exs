@@ -18,7 +18,12 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
   @enriches [
     %{path: [:next_of_kin], key: :person_id, into: :person, with: {Loader, :load}},
     %{path: [:additional_contacts], key: :person_id, into: :person, with: {Loader, :load}},
-    %{path: [:coverage], key: :purchaser_person_id, into: :purchaser_person, with: {Loader, :load}},
+    %{
+      path: [:coverage],
+      key: :purchaser_person_id,
+      into: :purchaser_person,
+      with: {Loader, :load}
+    },
     %{path: [:coverage], key: :covered_person_id, into: :covered_person, with: {Loader, :load}}
   ]
 
@@ -56,8 +61,16 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
   test "batches across list page items" do
     page = %{
       items: [
-        %{next_of_kin: %{person_id: 10, relationship: "A"}, additional_contacts: [], coverage: %{}},
-        %{next_of_kin: %{person_id: 11, relationship: "B"}, additional_contacts: [], coverage: %{}}
+        %{
+          next_of_kin: %{person_id: 10, relationship: "A"},
+          additional_contacts: [],
+          coverage: %{}
+        },
+        %{
+          next_of_kin: %{person_id: 11, relationship: "B"},
+          additional_contacts: [],
+          coverage: %{}
+        }
       ],
       meta: %{}
     }
@@ -77,7 +90,11 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
       }
     }
 
-    row = %{next_of_kin: %{person_id: 1, relationship: "Son"}, additional_contacts: [], coverage: %{}}
+    row = %{
+      next_of_kin: %{person_id: 1, relationship: "Son"},
+      additional_contacts: [],
+      coverage: %{}
+    }
 
     enriched =
       Enrich.run(row, Enum.take(@enriches, 1), Context.new(selection: selection))
@@ -96,7 +113,11 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
       }
     }
 
-    row = %{next_of_kin: %{person_id: 9, relationship: "X"}, additional_contacts: [], coverage: %{}}
+    row = %{
+      next_of_kin: %{person_id: 9, relationship: "X"},
+      additional_contacts: [],
+      coverage: %{}
+    }
 
     enriched =
       Enrich.run(row, Enum.take(@enriches, 1), Context.new(selection: selection))
@@ -157,4 +178,3 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
     assert enriched.next_of_kin.person == %{id: 7, name: "Q7", postcode: "P7"}
   end
 end
-

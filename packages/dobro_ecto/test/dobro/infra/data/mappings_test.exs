@@ -56,7 +56,12 @@ defmodule Dobro.Infra.Data.MappingsTest do
                )
 
       assert %{next_of_kin_person_id: 5, next_of_kin_relationship: "Friend"} ==
-               Mappings.put_field(%{}, :next_of_kin, %{person_id: 5, relationship: "Friend"}, spread)
+               Mappings.put_field(
+                 %{},
+                 :next_of_kin,
+                 %{person_id: 5, relationship: "Friend"},
+                 spread
+               )
 
       assert %{next_of_kin_person_id: nil, next_of_kin_relationship: nil} ==
                Mappings.put_field(dto, :next_of_kin, nil, spread)
@@ -184,7 +189,12 @@ defmodule Dobro.Infra.Data.MappingsTest do
       selection = %Selection{fields: MapSet.new([:id, :role_ids]), associations: %{}}
 
       assert Mappings.association_selected?(:role_links, selection, mappings)
-      refute Mappings.association_selected?(:role_links, %{selection | fields: MapSet.new([:id])}, mappings)
+
+      refute Mappings.association_selected?(
+               :role_links,
+               %{selection | fields: MapSet.new([:id])},
+               mappings
+             )
     end
 
     test "is selected for bare-atom association domain fields" do

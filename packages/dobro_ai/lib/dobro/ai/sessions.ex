@@ -68,7 +68,8 @@ defmodule Dobro.AI.Sessions do
 
   @doc "Persists agent message history and optional session attrs."
   @spec save(session(), [map()], keyword()) :: {:ok, session()} | {:error, term()}
-  def save(%SessionSchema{} = session, agent_messages, attrs \\ []) when is_list(agent_messages) do
+  def save(%SessionSchema{} = session, agent_messages, attrs \\ [])
+      when is_list(agent_messages) do
     display_messages = Keyword.get(attrs, :display_messages, display_messages(session))
     metadata = Map.merge(session.metadata || %{}, Keyword.get(attrs, :metadata, %{}))
     status = Keyword.get(attrs, :status, session.status)
@@ -183,8 +184,12 @@ defmodule Dobro.AI.Sessions do
     |> then(&%{items: &1})
   end
 
-  defp decode_messages(%{"items" => items}) when is_list(items), do: Enum.map(items, &decode_message/1)
-  defp decode_messages(%{items: items}) when is_list(items), do: Enum.map(items, &decode_message/1)
+  defp decode_messages(%{"items" => items}) when is_list(items),
+    do: Enum.map(items, &decode_message/1)
+
+  defp decode_messages(%{items: items}) when is_list(items),
+    do: Enum.map(items, &decode_message/1)
+
   defp decode_messages(_), do: []
 
   defp encode_message(message) when is_map(message) do

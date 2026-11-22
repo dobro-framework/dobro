@@ -88,7 +88,10 @@ defmodule Dobro.Runtime.AggregateSupervisorTest do
     assert_receive {:DOWN, ^ref, :process, ^owner, _}
 
     assert :unknown = Memory.whereis(key)
-    assert {:ok, new_owner} = AggregateSupervisor.ensure_started(SampleAggregate, tenant, identity)
+
+    assert {:ok, new_owner} =
+             AggregateSupervisor.ensure_started(SampleAggregate, tenant, identity)
+
     assert new_owner != owner
     assert Process.alive?(new_owner)
   end
