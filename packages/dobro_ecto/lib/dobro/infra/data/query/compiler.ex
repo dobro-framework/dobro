@@ -35,6 +35,12 @@ defmodule Dobro.Infra.Data.Query.Compiler do
 
     ensure_fields!(fields, :list)
 
+    if Keyword.get(config, :preloads, []) != [] do
+      raise ArgumentError,
+            "list query #{inspect(ctx.query_name)} declares a preload, which lists do not " <>
+              "run (it would be one query per row): use a join or an enrich"
+    end
+
     query =
       case query_ast do
         nil -> nil

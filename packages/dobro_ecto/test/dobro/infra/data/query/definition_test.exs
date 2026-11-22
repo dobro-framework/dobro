@@ -202,6 +202,19 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
     )
   end
 
+  test "a list query cannot preload" do
+    assert_raise ArgumentError, ~r/declares a preload, which lists do not run/, fn ->
+      compile_repo!(
+        quote do
+          defquery ListItems, type: :list do
+            fields([:id])
+            preload(:tenant, Dobro.Ecto.Test.Schemas.TenantSchema, fields: [:id, :name])
+          end
+        end
+      )
+    end
+  end
+
   defmodule TypedExprRepo do
     use Dobro.Infra.Data.ReadRepo,
       port: Dobro.Infra.Data.Query.DefinitionTest.ComputedPort,

@@ -231,8 +231,9 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
       def all(%Context{} = context) do
         with {:ok, opts} <- repo_opts(context),
              {:ok, queryable} <- scoped(unquote(schema_module), context) do
+          # One preload query per association for the whole list.
           Repo.all(queryable, opts)
-          |> Enum.map(&maybe_preload(&1, opts))
+          |> maybe_preload(opts)
           |> Enum.map(&to_unit_of_work/1)
         end
       end
