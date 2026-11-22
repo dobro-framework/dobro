@@ -85,9 +85,15 @@ defmodule Dobro.Spec.AdapterRegistry do
 
   def resolve!(entries, port, opts \\ []) do
     case Application.get_env(Dobro.Config.otp_app(), port) do
-      nil -> resolve_for!(entries, port, opts)
-      adapter when is_atom(adapter) -> adapter
-      opts when is_list(opts) -> resolve_for!(entries, port, opts)
+      nil ->
+        resolve_for!(entries, port, opts)
+
+      adapter when is_atom(adapter) ->
+        adapter
+
+      # The app's settings, with the caller's options (e.g. `for:`) on top.
+      app_opts when is_list(app_opts) ->
+        resolve_for!(entries, port, Keyword.merge(app_opts, opts))
     end
   end
 
