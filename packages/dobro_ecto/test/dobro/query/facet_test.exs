@@ -68,4 +68,44 @@ defmodule Dobro.Query.FacetTest do
 
     assert error.description =~ "invalid filter field"
   end
+
+  describe "field names from requests never create atoms" do
+    defp fresh_name, do: "never_an_atom_#{System.unique_integer([:positive])}"
+
+    test "an unknown facet or filter field is rejected without creating an atom" do
+      facet_field = fresh_name()
+      filter_field = fresh_name()
+
+      assert {:error, %{reason: :query_validation_error}} =
+               Facet.run(
+                 CategorySchema,
+                 %{
+                   field: facet_field,
+                   query: %{filters: [%{field: filter_field, op: "==", value: "x"}]}
+                 },
+                 facet_spec()
+               )
+
+      assert_raise ArgumentError, fn -> String.to_existing_atom(facet_field) end
+      assert_raise ArgumentError, fn -> String.to_existing_atom(filter_field) end
+    end
+
+    test "an unknown list filter or sort field is rejected without creating an atom" do
+      filter_field = fresh_name()
+      sort_field = fresh_name()
+
+      assert {:error, %{reason: :query_validation_error}} =
+               Dobro.Query.List.run(
+                 CategorySchema,
+                 %{
+                   filters: [%{field: filter_field, op: "==", value: "x"}],
+                   order_by: [sort_field]
+                 },
+                 facet_spec(type: :list, sortable: MapSet.new([:name]))
+               )
+
+      assert_raise ArgumentError, fn -> String.to_existing_atom(filter_field) end
+      assert_raise ArgumentError, fn -> String.to_existing_atom(sort_field) end
+    end
+  end
 end

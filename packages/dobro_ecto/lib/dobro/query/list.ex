@@ -452,6 +452,6 @@ defmodule Dobro.Query.List do
     |> Macro.underscore()
     |> String.to_existing_atom()
   rescue
-    ArgumentError -> String.to_atom(field)
+    ArgumentError -> field
   end
 end

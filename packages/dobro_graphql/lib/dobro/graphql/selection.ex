@@ -148,7 +148,7 @@ defmodule Dobro.Graphql.Selection do
     |> Macro.underscore()
     |> String.to_existing_atom()
   rescue
-    ArgumentError -> String.to_atom(key)
+    ArgumentError -> key
   end
 
   # Paginated / timeline wrappers expose rows under `:items`. Do not treat

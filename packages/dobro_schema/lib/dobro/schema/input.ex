@@ -36,10 +36,22 @@ defmodule Dobro.Schema.Input do
 
   def normalize(other), do: other
 
-  # Only existing atoms: never create atoms from input.
-  defp atomize_key(key) do
-    String.to_existing_atom(key)
+  defp atomize_key(key), do: existing_atom(key)
+
+  @doc """
+  The existing atom for `value`, or `value` unchanged when there is none.
+
+  Use it for every string that comes from a request, a model or stored data:
+  atoms are never garbage collected, so creating them from input lets a client
+  exhaust the atom table. An unknown name stays a string and fails the
+  caller's allowlist (`spec.filterable`, a contract's fields, ...).
+  """
+  @spec existing_atom(atom() | String.t()) :: atom() | String.t()
+  def existing_atom(value) when is_atom(value), do: value
+
+  def existing_atom(value) when is_binary(value) do
+    String.to_existing_atom(value)
   rescue
-    ArgumentError -> key
+    ArgumentError -> value
   end
 end

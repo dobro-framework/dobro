@@ -202,7 +202,7 @@ defmodule Dobro.AI.ApiToolExecutor do
     try do
       String.to_existing_atom(key)
     rescue
-      ArgumentError -> String.to_atom(key)
+      ArgumentError -> key
     end
   end
 
@@ -405,7 +405,7 @@ defmodule Dobro.AI.ApiToolExecutor do
     try do
       String.to_existing_atom(name)
     rescue
-      ArgumentError -> String.to_atom(name)
+      ArgumentError -> name
     end
   end
 

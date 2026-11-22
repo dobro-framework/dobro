@@ -152,8 +152,8 @@ defmodule Dobro.App.Api.DataSources do
         Map.has_key?(acc, key) ->
           {:cont, Map.get(acc, key)}
 
-        is_binary(key) and Map.has_key?(acc, String.to_atom(key)) ->
-          {:cont, Map.get(acc, String.to_atom(key))}
+        is_binary(key) and Map.has_key?(acc, Dobro.Schema.Input.existing_atom(key)) ->
+          {:cont, Map.get(acc, Dobro.Schema.Input.existing_atom(key))}
 
         true ->
           {:halt, nil}
@@ -186,7 +186,7 @@ defmodule Dobro.App.Api.DataSources do
   defp atomize_key(key) when is_binary(key) do
     String.to_existing_atom(key)
   rescue
-    ArgumentError -> String.to_atom(key)
+    ArgumentError -> key
   end
 
   @doc false
