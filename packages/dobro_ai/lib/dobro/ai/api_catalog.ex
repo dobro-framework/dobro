@@ -17,8 +17,10 @@ defmodule Dobro.AI.ApiCatalog do
     denylist = MapSet.new(Keyword.get(opts, :denylist, []))
     allowlist = allowlist_set(Keyword.get(opts, :allowlist))
 
-    Surface.apis(:ai)
-    |> Enum.flat_map(&tools_for_api/1)
+    # Every query route whose module-level or route-level surfaces include :ai.
+    Surface.routes(:ai)
+    |> Map.values()
+    |> Enum.map(&tool_for_route/1)
     |> Enum.reject(fn {_tool_name, _tool, {_api, route_name}} ->
       MapSet.member?(denylist, route_name)
     end)
@@ -45,30 +47,30 @@ defmodule Dobro.AI.ApiCatalog do
   defp allowlisted?(nil, _route_name), do: true
   defp allowlisted?(%MapSet{} = allowlist, route_name), do: MapSet.member?(allowlist, route_name)
 
-  defp tools_for_api(api_module) do
+  defp tool_for_route({api_module, route_name}) do
     Code.ensure_compiled!(api_module)
+    {query_module, route_opts} = Keyword.fetch!(api_module.__queries__(), route_name)
 
-    api_module.__queries__()
-    |> Enum.map(fn {route_name, {query_module, route_opts}} ->
-      tool_name = tool_name(api_module, query_module)
-      description = augment_query_description(query_module, effective_description(route_opts, query_module))
+    tool_name = tool_name(api_module, query_module)
 
-      parameters =
-        query_module.__schema__()
-        |> JsonSchema.from_schema()
-        |> maybe_with_selection(query_module)
+    description =
+      augment_query_description(query_module, effective_description(route_opts, query_module))
 
-      tool = %{
-        type: "function",
-        function: %{
-          name: tool_name,
-          description: description || default_description(query_module, route_name),
-          parameters: parameters
-        }
+    parameters =
+      query_module.__schema__()
+      |> JsonSchema.from_schema()
+      |> maybe_with_selection(query_module)
+
+    tool = %{
+      type: "function",
+      function: %{
+        name: tool_name,
+        description: description || default_description(query_module, route_name),
+        parameters: parameters
       }
+    }
 
-      {tool_name, tool, {api_module, route_name}}
-    end)
+    {tool_name, tool, {api_module, route_name}}
   end
 
   defp effective_description(route_opts, query_module) do
