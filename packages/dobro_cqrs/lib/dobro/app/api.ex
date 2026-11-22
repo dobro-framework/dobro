@@ -295,9 +295,10 @@ defmodule Dobro.App.Api do
         context = var!(context)
 
         with {:ok, query_or_cmd} <- unquote(query_or_cmd_mod).new(args),
-             :ok <- maybe_subscribe_to_stream(unquote(wait_for)),
-             {:ok, query_or_cmd_result} <- query_or_cmd |> unquote(handler_mod).execute(context),
-             :ok <- maybe_wait_for(unquote(wait_for), query_or_cmd, query_or_cmd_result),
+             {:ok, query_or_cmd_result} <-
+               execute_waiting(unquote(wait_for), query_or_cmd, fn ->
+                 unquote(handler_mod).execute(query_or_cmd, context)
+               end),
              {:ok, result} <-
                handle_result(
                  __MODULE__,
@@ -443,27 +444,54 @@ defmodule Dobro.App.Api do
       end
     end
 
-    def maybe_subscribe_to_stream({:wait_for_projection, projection_module}) do
-      stream_name = projection_module.__ack_stream_name__()
+    @doc """
+    Runs a route's handler and, with `wait_for: wait_for_projection(...)`,
+    waits until the projection has applied the command's events. The caller is
+    subscribed to the projection's acks only for the wait, and leftover acks
+    are dropped from its mailbox.
+    """
+    def execute_waiting(nil, _input, run), do: run.()
 
-      case Phoenix.PubSub.subscribe(Dobro.Config.pubsub!(), stream_name) do
-        :ok -> :ok
-        _ -> {:error, :could_not_subscribe_to_stream}
+    def execute_waiting({:wait_for_projection, projection_module} = wait_for, input, run) do
+      pubsub = Dobro.Config.pubsub!()
+      topic = projection_module.__ack_stream_name__()
+
+      case Phoenix.PubSub.subscribe(pubsub, topic) do
+        :ok ->
+          try do
+            with {:ok, result} <- run.(),
+                 :ok <- maybe_wait_for(wait_for, input, result) do
+              {:ok, result}
+            end
+          after
+            Phoenix.PubSub.unsubscribe(pubsub, topic)
+            flush_projection_updates(projection_module.__name__())
+          end
+
+        _ ->
+          {:error, :could_not_subscribe_to_stream}
       end
     end
 
-    def maybe_subscribe_to_stream(_), do: :ok
+    defp flush_projection_updates(projection_name) do
+      receive do
+        {:projection_updated, ^projection_name, _causation_id, _version} ->
+          flush_projection_updates(projection_name)
+      after
+        0 -> :ok
+      end
+    end
 
-    def maybe_wait_for(
-          {:wait_for_projection, projection_module} = wait_for,
-          input,
-          %{events: events} = result
-        )
-        when is_list(events) and length(events) > 0 do
+    defp maybe_wait_for(
+           {:wait_for_projection, projection_module} = wait_for,
+           input,
+           %{events: events} = result
+         )
+         when is_list(events) and length(events) > 0 do
       result_version = result.version
       projection_name = projection_module.__name__()
       causation_id = input.message_identity.id
-      drain_domain_pollers()
+      drain_pollers(projection_module)
 
       receive do
         {:projection_updated, ^projection_name, ^causation_id, version} ->
@@ -478,13 +506,14 @@ defmodule Dobro.App.Api do
       end
     end
 
-    def maybe_wait_for(_, _, _), do: :ok
+    defp maybe_wait_for(_, _, _), do: :ok
 
-    defp drain_domain_pollers do
+    # dobro_cqrs does not depend on dobro_runtime, which runs the pollers.
+    defp drain_pollers(projection_module) do
       poller = Module.concat([Dobro.Runtime, DomainEventPoller])
 
-      if Code.ensure_loaded?(poller) and function_exported?(poller, :drain_all, 0) do
-        poller.drain_all()
+      if Code.ensure_loaded?(poller) and function_exported?(poller, :drain, 1) do
+        poller.drain(projection_module)
       else
         :ok
       end

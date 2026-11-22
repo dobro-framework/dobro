@@ -38,10 +38,27 @@ defmodule Dobro.Runtime.DomainEventPoller do
   end
 
   @doc """
+  Processes pending events for one handler (each of its streams) before
+  returning. A projection wait calls this, so the rows its command committed
+  are applied before it starts waiting for `projection_updated`.
+  """
+  def drain(handler) do
+    for stream <- streams(handler) do
+      try do
+        GenServer.call(via(handler, stream), :drain, 15_000)
+      catch
+        # Not running here (no runtime, or another node's).
+        :exit, _ -> :ok
+      end
+    end
+
+    :ok
+  end
+
+  @doc """
   Processes pending events on every domain poller before returning.
 
-  Projection waits call this so a committed outbox row is applied before the
-  caller starts waiting for `projection_updated`.
+  For tests that need every projection current.
   """
   def drain_all do
     case Process.whereis(Dobro.Runtime.EventHandlerSupervisor) do
