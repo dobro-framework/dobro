@@ -25,7 +25,12 @@ defmodule Dobro.AI.ApiToolExecutor do
   """
   @spec execute(map(), %{String.t() => route_ref()}, ExecutionContext.t(), keyword()) ::
           {:ok, String.t()} | {:error, term()}
-  def execute(%{function: %{name: name, arguments: arguments}}, routes, execution_context, opts \\ []) do
+  def execute(
+        %{function: %{name: name, arguments: arguments}},
+        routes,
+        execution_context,
+        opts \\ []
+      ) do
     contract_driven? = Keyword.get(opts, :contract_driven, true)
     allowed_tenant_id = Keyword.get(opts, :allowed_tenant_id)
 
@@ -56,8 +61,12 @@ defmodule Dobro.AI.ApiToolExecutor do
        })}
   end
 
+  # The model chose this route, not the caller: authorize it against the
+  # user's own grants even when the agent runs inside an authorized route.
   defp apply_route({api_module, route_name}, args, execution_context) do
-    api_module |> apply(route_name, [args, execution_context])
+    Dobro.App.Api.Middleware.Auth.top_level(fn ->
+      apply(api_module, route_name, [args, execution_context])
+    end)
   catch
     :exit, reason -> {:error, reason}
   end
@@ -66,8 +75,11 @@ defmodule Dobro.AI.ApiToolExecutor do
 
   defp validate_contract(true, route_ref, args, name) do
     case ToolContract.validate_required(args, route_ref) do
-      :ok -> :ok
-      {:error, fields} -> {:error, {:contract, ToolContract.missing_required_payload(fields, name)}}
+      :ok ->
+        :ok
+
+      {:error, fields} ->
+        {:error, {:contract, ToolContract.missing_required_payload(fields, name)}}
     end
   end
 
@@ -123,7 +135,8 @@ defmodule Dobro.AI.ApiToolExecutor do
     end
   end
 
-  defp encode_api_result({:error, errors}, _name, _args, _contract_driven?) when is_list(errors) do
+  defp encode_api_result({:error, errors}, _name, _args, _contract_driven?)
+       when is_list(errors) do
     {:ok, Jason.encode!(%{ok: false, errors: Enum.map(errors, &encode_error/1)})}
   end
 
@@ -424,7 +437,10 @@ defmodule Dobro.AI.ApiToolExecutor do
 
   @doc false
   @spec execution_context_for_route(route_ref(), ExecutionContext.t()) :: ExecutionContext.t()
-  def execution_context_for_route({_api_module, _route_name}, %ExecutionContext{} = execution_context) do
+  def execution_context_for_route(
+        {_api_module, _route_name},
+        %ExecutionContext{} = execution_context
+      ) do
     execution_context
   end
 
@@ -448,6 +464,9 @@ defmodule Dobro.AI.ApiToolExecutor do
   end
 
   defp normalize_result(list) when is_list(list), do: Enum.map(list, &normalize_result/1)
-  defp normalize_result(tuple) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> normalize_result()
+
+  defp normalize_result(tuple) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> normalize_result()
+
   defp normalize_result(other), do: other
 end

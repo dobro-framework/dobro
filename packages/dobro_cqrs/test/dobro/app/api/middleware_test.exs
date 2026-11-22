@@ -130,6 +130,56 @@ defmodule Dobro.App.Api.MiddlewareTest do
                Pipeline.execute(inner, exec_ctx(%{id: 7, type: "user"}))
     end
 
+    test "an authenticated-only route does not unlock the routes it calls" do
+      Application.put_env(:dobro_cqrs, :authorizer, GrantsRead)
+      inner = pipeline_context(%{middleware: [Auth], policy: ["manage"]})
+
+      outer =
+        pipeline_context(%{
+          middleware: [Auth],
+          policy: :authenticated,
+          run: fn -> Pipeline.execute(inner, exec_ctx(%{id: 7, type: "user"})) end
+        })
+
+      assert {:error, %Dobro.Error{reason: :forbidden}} =
+               Pipeline.execute(outer, exec_ctx(%{id: 7, type: "user"}))
+    end
+
+    test "a nested call for another actor is authorized on its own" do
+      Application.put_env(:dobro_cqrs, :authorizer, GrantsRead)
+      inner = pipeline_context(%{middleware: [Auth], policy: ["manage"]})
+
+      outer =
+        pipeline_context(%{
+          middleware: [Auth],
+          policy: ["read"],
+          run: fn -> Pipeline.execute(inner, exec_ctx(%{id: 8, type: "user"})) end
+        })
+
+      assert {:error, %Dobro.Error{reason: :forbidden}} =
+               Pipeline.execute(outer, exec_ctx(%{id: 7, type: "user"}))
+    end
+
+    test "top_level/1 authorizes the routes it runs, then restores the pass" do
+      Application.put_env(:dobro_cqrs, :authorizer, GrantsRead)
+      inner = pipeline_context(%{middleware: [Auth], policy: ["manage"]})
+      user = %{id: 7, type: "user"}
+
+      outer =
+        pipeline_context(%{
+          middleware: [Auth],
+          policy: ["read"],
+          run: fn ->
+            tool = Auth.top_level(fn -> Pipeline.execute(inner, exec_ctx(user)) end)
+            after_tool = Pipeline.execute(inner, exec_ctx(user))
+            {:ok, {tool, after_tool}}
+          end
+        })
+
+      assert {:ok, {{:error, %Dobro.Error{reason: :forbidden}}, {:ok, :ran}}} =
+               Pipeline.execute(outer, exec_ctx(user))
+    end
+
     test "rejects missing actor" do
       pc = pipeline_context(%{middleware: [Auth]})
 

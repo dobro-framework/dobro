@@ -9,9 +9,19 @@ defmodule Dobro.App.Api.Middleware.Auth do
       `Dobro.App.Authorizer` whether the actor holds one of its actions.
 
   The authorizer judges the route the actor invoked, not the routes that
-  route calls in turn: while an authorized route runs, routes it calls in the
-  same process (one Api reading another through its port) only need the
-  actor. Otherwise every role would have to list each Api its features read.
+  route calls in turn: while a permission-checked route runs, routes it calls
+  in the same process for the same actor (one Api reading another through its
+  port) only need the actor. Otherwise every role would have to list each Api
+  its features read.
+
+  That pass is narrow on purpose:
+
+    * only a route that passed the authorizer grants it; an `:authenticated`
+      route does not;
+    * it holds for the actor that was authorized, not another one;
+    * code that calls routes on someone's behalf without the caller choosing
+      them (an AI agent's tools) runs them with `top_level/1`, so each is
+      checked against the actor's own grants.
   """
 
   use Dobro.App.Api.Middleware
@@ -54,7 +64,7 @@ defmodule Dobro.App.Api.Middleware.Auth do
       when is_integer(id) do
     Logger.debug("Auth Middleware: Authenticated as #{type} ID #{id}.\n")
 
-    inside_authorized_route(next)
+    next.()
   end
 
   def call(
@@ -63,7 +73,7 @@ defmodule Dobro.App.Api.Middleware.Auth do
         next
       )
       when is_integer(id) and is_list(actions) do
-    if Process.get(@inside_authorized_route) do
+    if Process.get(@inside_authorized_route) == actor_key(actor) do
       next.()
     else
       authorize(pipeline_context, actor, context, next)
@@ -93,7 +103,7 @@ defmodule Dobro.App.Api.Middleware.Auth do
     case Authorizer.impl().authorize(actor, resource, actions, context) do
       :ok ->
         Logger.debug("Auth Middleware: Authorized as #{type} ID #{id}.\n")
-        inside_authorized_route(next)
+        inside_authorized_route(actor, next)
 
       {:error, error} ->
         Logger.warning("""
@@ -106,14 +116,35 @@ defmodule Dobro.App.Api.Middleware.Auth do
     end
   end
 
-  defp inside_authorized_route(next) do
-    outer? = !Process.get(@inside_authorized_route)
-    Process.put(@inside_authorized_route, true)
+  @doc """
+  Runs `fun` as a fresh top-level call: routes it calls are authorized on
+  their own, even inside an authorized route. Use it where the routes are not
+  the caller's choice, such as an AI agent's tools.
+  """
+  @spec top_level((-> result)) :: result when result: var
+  def top_level(fun) when is_function(fun, 0) do
+    previous = Process.delete(@inside_authorized_route)
+
+    try do
+      fun.()
+    after
+      if previous, do: Process.put(@inside_authorized_route, previous)
+    end
+  end
+
+  defp inside_authorized_route(actor, next) do
+    previous = Process.get(@inside_authorized_route)
+    Process.put(@inside_authorized_route, actor_key(actor))
 
     try do
       next.()
     after
-      if outer?, do: Process.delete(@inside_authorized_route)
+      if previous,
+        do: Process.put(@inside_authorized_route, previous),
+        else: Process.delete(@inside_authorized_route)
     end
   end
+
+  defp actor_key(%{type: type, id: id}), do: {type, id}
+  defp actor_key(%{id: id}), do: {nil, id}
 end
