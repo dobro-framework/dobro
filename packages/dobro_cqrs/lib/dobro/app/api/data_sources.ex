@@ -4,11 +4,9 @@ defmodule Dobro.App.Api.DataSources do
   surface (for example `:rules`).
 
   Route keys are `namespace.route_name`, for example
-  `funeral_planning.get_case`. Argument templates may bind:
-
-  - `"$subject.id"` / `"$subject.type"`
-  - `"$tenant.id"`
-  - `"$event.<path>"` — dotted path into the event payload binding
+  `funeral_planning.get_case`. An argument that is a `"$<path>"` string is
+  replaced by that dotted path into the caller's bindings (nil when absent),
+  for example `"$subject.id"`, `"$tenant.id"` or `"$event.case_id"`.
 
   Discovery uses `Dobro.App.Api.Surface.routes/1`; the surface must be
   `Surface.register/1`'d first.
@@ -122,18 +120,9 @@ defmodule Dobro.App.Api.DataSources do
 
   def bind_args(_args, _bindings), do: %{}
 
-  defp bind_value("$subject.id", bindings), do: get_in_binding(bindings, ["subject", "id"])
-  defp bind_value("$subject.type", bindings), do: get_in_binding(bindings, ["subject", "type"])
-  defp bind_value("$tenant.id", bindings), do: get_in_binding(bindings, ["tenant", "id"])
-  defp bind_value("$task.id", bindings), do: get_in_binding(bindings, ["task", "id"])
-
-  defp bind_value("$event." <> path, bindings) do
-    get_in_binding(bindings, ["event" | String.split(path, ".")])
-  end
-
-  defp bind_value("$command." <> path, bindings) do
-    get_in_binding(bindings, ["command" | String.split(path, ".")])
-  end
+  # `$subject.id`, `$event.case_id`, … : a path into the bindings the caller
+  # passes (nil when it is not there).
+  defp bind_value("$" <> path, bindings), do: get_in_binding(bindings, String.split(path, "."))
 
   defp bind_value(value, bindings) when is_map(value), do: bind_args(value, bindings)
 

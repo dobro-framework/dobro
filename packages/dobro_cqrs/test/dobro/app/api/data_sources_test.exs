@@ -84,6 +84,16 @@ defmodule Dobro.App.Api.DataSourcesTest do
              DataSources.resolve(sources, bindings, ctx(), %{}, registry())
   end
 
+  test "a $ path reads any binding the caller passes, nil when it is missing" do
+    bindings = %{"office" => %{"group" => %{"id" => 4}}}
+
+    assert %{group_id: 4, missing: nil, literal: "plain"} =
+             DataSources.bind_args(
+               %{group_id: "$office.group.id", missing: "$office.name", literal: "plain"},
+               bindings
+             )
+  end
+
   test "unknown and failing routes return errors" do
     bindings = %{"subject" => %{"id" => 1}, "tenant" => %{"id" => 9}}
 

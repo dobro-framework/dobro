@@ -3,11 +3,9 @@ defmodule Dobro.App.Api.Commands do
   Runs named command routes opted into a given surface (for example `:actions`).
 
   Route keys are `namespace.route_name`, for example `tasks.ensure_task`.
-  Argument templates may bind:
-
-  - `"$subject.id"` / `"$subject.type"`
-  - `"$tenant.id"`
-  - `"$event.<path>"` — dotted path into the event payload binding
+  An argument that is a `"$<path>"` string is
+  replaced by that dotted path into the caller's bindings (nil when absent),
+  for example `"$subject.id"`, `"$tenant.id"` or `"$event.case_id"`.
 
   Discovery uses `Dobro.App.Api.Surface.command_routes/1`; the surface must be
   `Surface.register/1`'d first.
