@@ -62,6 +62,7 @@ defmodule Dobro.Infra.Data.Query.Compiler do
       filterable: finalize_queryable(config, :filterable),
       sortable: finalize_queryable(config, :sortable),
       default_limit: default_limit,
+      max_limit: Keyword.get(opts, :max_limit, max(default_limit, 500)),
       default_order: default_order,
       count: count,
       query: query,

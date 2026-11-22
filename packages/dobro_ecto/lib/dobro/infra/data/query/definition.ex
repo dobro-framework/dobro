@@ -56,6 +56,8 @@ defmodule Dobro.Infra.Data.Query.Definition do
     request tenant's rows, or every tenant's when working globally): by default the tenant's and
     global rows inside a tenant, and only global rows when working globally
   - `:default_limit` — default page size for `:list` queries (default: `10`)
+  - `:max_limit` — the largest page size a caller may ask for (default: the larger of
+    `:default_limit` and `500`); bigger requests get this many rows
   - `:default_order` — default sort when the client omits `order_by`, e.g. `[asc: :id]`
   - `:count` — list total strategy: `:exact` (default), `:estimated` (Postgres planner rows), or `:skip`
   - `:facets` — for `:facet` queries, allow-list of columns clients may request via `args.field`

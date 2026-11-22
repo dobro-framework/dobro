@@ -307,9 +307,22 @@ defmodule Dobro.Query.List do
     end
   end
 
+  @doc false
+  # The page and page size to use: client values clamped to 1..max_limit.
+  def page_params(params, %Spec{} = spec) do
+    page = params |> param(:page, 1) |> at_least_one(1)
+
+    page_size =
+      params
+      |> param(:page_size, param(params, :limit, spec.default_limit))
+      |> at_least_one(spec.default_limit)
+      |> min(spec.max_limit || 500)
+
+    {page, page_size}
+  end
+
   defp paginate(page_queryable, count_queryable, params, spec, opts) do
-    page = param(params, :page, 1)
-    page_size = param(params, :page_size, param(params, :limit, spec.default_limit))
+    {page, page_size} = page_params(params, spec)
     offset = (page - 1) * page_size
     repo = Keyword.get(opts, :repo)
     strategy_opts = Keyword.get(opts, :strategy_opts, [])
@@ -424,6 +437,11 @@ defmodule Dobro.Query.List do
       {:error, _} = error -> error
     end
   end
+
+  # Pages and page sizes come from clients: anything but a positive integer
+  # falls back to the default (a negative OFFSET is a database error).
+  defp at_least_one(value, _default) when is_integer(value) and value >= 1, do: value
+  defp at_least_one(_value, default), do: default
 
   defp param(params, key, default) do
     Map.get(params, key) || Map.get(params, Atom.to_string(key)) || default

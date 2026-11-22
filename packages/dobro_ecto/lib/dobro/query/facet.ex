@@ -207,6 +207,10 @@ defmodule Dobro.Query.Facet do
     end
   end
 
+  # Facet values feed a picker: a field with more distinct values than this
+  # is not a facet, and an unbounded list would read the whole table.
+  @max_facet_values 500
+
   defp apply_facet(queryable, source) do
     expr = field_expr(source)
 
@@ -214,6 +218,7 @@ defmodule Dobro.Query.Facet do
     |> where(^dynamic(not is_nil(^expr)))
     |> distinct(true)
     |> order_by(^[{:asc, expr}])
+    |> limit(@max_facet_values)
     |> select(^expr)
   end
 

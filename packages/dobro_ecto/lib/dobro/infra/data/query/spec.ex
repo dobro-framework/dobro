@@ -18,6 +18,8 @@ defmodule Dobro.Infra.Data.Query.Spec do
     sortable: MapSet.new(),
     facets: MapSet.new(),
     default_limit: 10,
+    # The largest page a caller may ask for (see `Dobro.Query.List`).
+    max_limit: 500,
     default_order: [],
     count: :exact,
     preloads: [],
