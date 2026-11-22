@@ -29,7 +29,7 @@ defmodule DobroSchema.MixProject do
       {:ex_phone_number, "~> 0.4.8", optional: true},
       # Optional: richer datetime string formats. Not required for ISO8601.
       # Keeping it optional avoids Timex/gettext/idna conflicts with Phoenix 1.8+.
-      {:timex, "~> 3.7", optional: true},
+      {:timex, "~> 3.7 or ~> 4.0", optional: true},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false}
     ]
   end
