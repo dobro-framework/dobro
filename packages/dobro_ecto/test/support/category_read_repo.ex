@@ -16,7 +16,7 @@ defmodule Dobro.Ecto.Test.CategoryReadRepo do
   use Dobro.Infra.Data.ReadRepo,
     port: Dobro.Ecto.Test.Ports.CategoryReadRepo,
     schema: CategorySchema,
-    tenant_strategy: nil,
+    tenant_strategy: :none,
     scopes: [:global, :tenant]
 
   defquery GetCategory, type: :one do

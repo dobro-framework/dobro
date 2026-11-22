@@ -186,8 +186,14 @@ defmodule Dobro.App.Api do
     returning = Keyword.get(opts, :returning)
     wait_for = Keyword.get(opts, :wait_for)
     query_mod = Keyword.get(opts, :query)
-    middleware_override? = Keyword.has_key?(opts, :middleware)
-    middleware = Keyword.get(opts, :middleware)
+
+    if Keyword.has_key?(opts, :middleware) do
+      raise ArgumentError,
+            "route #{name}: `middleware:` is not supported on routes, as it would " <>
+              "replace Auth and Tenant. Configure :dobro_cqrs, :api_middleware, or " <>
+              "use command-handler middleware."
+    end
+
     description = Keyword.get(opts, :description)
     route_surfaces = List.wrap(Keyword.get(opts, :surfaces, []))
     api_surfaces = Module.get_attribute(env.module, :api_surfaces) || []
@@ -277,12 +283,7 @@ defmodule Dobro.App.Api do
         var!(args) = args
         var!(context) = context
 
-        middleware =
-          if unquote(middleware_override?) do
-            unquote(middleware)
-          else
-            Dobro.App.Api.default_middleware()
-          end
+        middleware = Dobro.App.Api.default_middleware()
 
         Pipeline.execute(
           Pipeline.PipelineContext.new(%{

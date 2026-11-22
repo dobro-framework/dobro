@@ -33,7 +33,12 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
     end
   end
 
-  defp strategy_module_for(nil), do: WriteRepo.NoTenantStrategy
+  defp strategy_module_for(nil) do
+    raise ArgumentError,
+          "tenant_strategy is required: :tenant_id, :schema, or :none for a global table"
+  end
+
+  defp strategy_module_for(:none), do: WriteRepo.NoTenantStrategy
   defp strategy_module_for(:tenant_id), do: WriteRepo.TenantIdStrategy
   defp strategy_module_for(:schema), do: WriteRepo.SchemaStrategy
 

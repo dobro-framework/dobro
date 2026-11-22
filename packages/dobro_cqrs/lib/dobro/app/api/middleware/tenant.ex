@@ -36,8 +36,9 @@ defmodule Dobro.App.Api.Middleware.Tenant do
 
   def call(_pipeline_context, _context, next), do: next.()
 
+  # `:graphql` is `Dobro.Graphql.Schema`'s default surface.
   defp graphql_route?(surfaces) do
-    :tenant_graphql in surfaces or :admin_graphql in surfaces
+    Enum.any?(surfaces, &(&1 in [:graphql, :tenant_graphql, :admin_graphql]))
   end
 
   defp tenant_required do

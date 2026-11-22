@@ -21,9 +21,22 @@ defmodule Dobro.App.Authorizer do
               ExecutionContext.t()
             ) :: :ok | {:error, Dobro.Error.t()}
 
-  @doc "The configured authorizer module."
+  @doc """
+  The configured authorizer module. There is no default: an app that forgets
+  `config :dobro_cqrs, :authorizer` gets an error, not open access.
+  """
   @spec impl() :: module()
-  def impl, do: Application.get_env(:dobro_cqrs, :authorizer, __MODULE__.AllowAll)
+  def impl do
+    case Application.fetch_env(:dobro_cqrs, :authorizer) do
+      {:ok, authorizer} ->
+        authorizer
+
+      :error ->
+        raise ArgumentError,
+              "no authorizer configured: set config :dobro_cqrs, :authorizer " <>
+                "(Dobro.App.Authorizer.AllowAll is for tests only)"
+    end
+  end
 
   @doc "The error an authorizer returns when the actor lacks every action."
   @spec forbidden(String.t(), [String.t()]) :: Dobro.Error.t()
@@ -35,7 +48,7 @@ defmodule Dobro.App.Authorizer do
   end
 
   defmodule AllowAll do
-    @moduledoc "Allows every actor (the default)."
+    @moduledoc "Allows every actor. For tests and prototypes only."
     @behaviour Dobro.App.Authorizer
 
     @impl true

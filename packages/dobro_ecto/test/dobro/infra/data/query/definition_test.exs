@@ -37,7 +37,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
     use Dobro.Infra.Data.ReadRepo,
       port: Dobro.Infra.Data.Query.DefinitionTest.DefaultQueryablePort,
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
-      tenant_strategy: nil
+      tenant_strategy: :none
 
     defquery ListItems, type: :list do
       field(:id, filterable: true, sortable: true)
@@ -75,7 +75,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
     use Dobro.Infra.Data.ReadRepo,
       port: Dobro.Infra.Data.Query.DefinitionTest.NoBlockExistsPort,
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
-      tenant_strategy: nil
+      tenant_strategy: :none
 
     defquery(ItemExists, type: :exists)
   end
@@ -95,7 +95,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
     use Dobro.Infra.Data.ReadRepo,
       port: Dobro.Infra.Data.Query.DefinitionTest.FacetPort,
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
-      tenant_strategy: nil
+      tenant_strategy: :none
 
     defquery GetCategoryFacetValues,
       type: :facet,
@@ -144,7 +144,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
     use Dobro.Infra.Data.ReadRepo,
       port: Dobro.Infra.Data.Query.DefinitionTest.EnrichPort,
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
-      tenant_strategy: nil
+      tenant_strategy: :none
 
     defquery GetItem, type: :one do
       fields([:id, :name])
@@ -177,7 +177,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
     use Dobro.Infra.Data.ReadRepo,
       port: Dobro.Infra.Data.Query.DefinitionTest.ComputedPort,
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
-      tenant_strategy: nil
+      tenant_strategy: :none
 
     defquery GetItem, type: :one do
       fields([:id, :name])
@@ -194,7 +194,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
           use Dobro.Infra.Data.ReadRepo,
             port: Dobro.Infra.Data.Query.DefinitionTest.ComputedPort,
             schema: Dobro.Ecto.Test.Schemas.CategorySchema,
-            tenant_strategy: nil
+            tenant_strategy: :none
 
           unquote(block)
         end
@@ -206,7 +206,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
     use Dobro.Infra.Data.ReadRepo,
       port: Dobro.Infra.Data.Query.DefinitionTest.ComputedPort,
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
-      tenant_strategy: nil
+      tenant_strategy: :none
 
     defquery ListItems, type: :list do
       fields([:id])
@@ -321,7 +321,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
     use Dobro.Infra.Data.ReadRepo,
       port: Dobro.Infra.Data.Query.DefinitionTest.AsOverridePort,
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
-      tenant_strategy: nil
+      tenant_strategy: :none
 
     defquery ListItems, type: :list, as: :custom_list do
       fields([:id, :name])
@@ -357,6 +357,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       use Dobro.Infra.Data.ReadRepo,
         port: DefaultsTestPort,
         schema: Dobro.Ecto.Test.Schemas.CategorySchema,
+        tenant_strategy: :none,
         query_defaults: [owners: [:tenant]]
 
       defquery DefaultQuery, type: :one do

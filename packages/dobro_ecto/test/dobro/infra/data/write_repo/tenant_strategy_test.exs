@@ -33,7 +33,8 @@ defmodule Dobro.Infra.Data.WriteRepo.TenantStrategyTest do
   defmodule NoTenantWriteRepo do
     use Dobro.Infra.Data.WriteRepo,
       aggregate: Item,
-      schema: ItemSchema
+      schema: ItemSchema,
+      tenant_strategy: :none
   end
 
   defmodule TenantIdWriteRepo do
@@ -48,6 +49,20 @@ defmodule Dobro.Infra.Data.WriteRepo.TenantStrategyTest do
       aggregate: Item,
       schema: ItemSchema,
       tenant_strategy: :schema
+  end
+
+  test "a repo must name its tenant strategy" do
+    assert_raise ArgumentError, ~r/tenant_strategy is required/, fn ->
+      Code.compile_quoted(
+        quote do
+          defmodule MissingStrategyWriteRepo do
+            use Dobro.Infra.Data.WriteRepo,
+              aggregate: Dobro.Infra.Data.WriteRepo.TenantStrategyTest.Item,
+              schema: Dobro.Infra.Data.WriteRepo.TenantStrategyTest.ItemSchema
+          end
+        end
+      )
+    end
   end
 
   test "tenant_strategy atoms resolve to the same strategy names as ReadRepo" do

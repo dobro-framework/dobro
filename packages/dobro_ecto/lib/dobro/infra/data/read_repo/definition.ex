@@ -107,7 +107,12 @@ defmodule Dobro.Infra.Data.ReadRepo.Definition do
     end
   end
 
-  defp strategy_module_for(nil), do: Dobro.Infra.Data.ReadRepo.NoTenantStrategy
+  defp strategy_module_for(nil) do
+    raise ArgumentError,
+          "tenant_strategy is required: :tenant_id, :schema, or :none for a global table"
+  end
+
+  defp strategy_module_for(:none), do: Dobro.Infra.Data.ReadRepo.NoTenantStrategy
   defp strategy_module_for(:tenant_id), do: Dobro.Infra.Data.ReadRepo.TenantIdStrategy
   defp strategy_module_for(:schema), do: Dobro.Infra.Data.ReadRepo.SchemaStrategy
 

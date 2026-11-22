@@ -391,7 +391,9 @@ if Code.ensure_loaded?(Igniter) do
       schema = Module.concat([meta.bc_module, Infra, Data, :"#{meta.aggregate_name}Schema"])
 
       tenant_opts =
-        if tenant?, do: ",\n        tenant_strategy: :schema", else: ""
+        if tenant?,
+          do: ",\n        tenant_strategy: :schema",
+          else: ",\n        tenant_strategy: :none"
 
       Helpers.create_module_unless_exists(igniter, write_repo, """
       @moduledoc false
@@ -413,7 +415,7 @@ if Code.ensure_loaded?(Igniter) do
         if tenant? do
           ",\n        tenant_strategy: :schema,\n        scopes: [:tenant]"
         else
-          ",\n        scopes: [:global]"
+          ",\n        tenant_strategy: :none,\n        scopes: [:global]"
         end
 
       field_list =
