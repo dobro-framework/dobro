@@ -9,12 +9,12 @@ defmodule Dobro.App.ExecutionContext do
   alias Dobro.App.Selection
 
   typedstruct do
-    field(:auth_context, AuthContext.t(), default: nil)
-    field(:tenant, TenantContext.t() | GlobalContext.t(), default: nil)
-    field(:selection, Selection.t(), default: nil)
+    field :auth_context, AuthContext.t(), default: nil
+    field :tenant, TenantContext.t() | GlobalContext.t(), default: nil
+    field :selection, Selection.t(), default: nil
     # Values the host application carries with a call (e.g. the client's IP,
     # or a switch its own middleware reads). Dobro never reads them.
-    field(:assigns, map(), default: %{})
+    field :assigns, map(), default: %{}
   end
 
   def new(%__MODULE__{} = context), do: context

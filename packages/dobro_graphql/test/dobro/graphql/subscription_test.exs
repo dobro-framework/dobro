@@ -44,12 +44,14 @@ defmodule Dobro.Graphql.SubscriptionTest do
     subscription :progress,
       args: Dobro.Graphql.SubscriptionTest.ProgressArgs,
       result: Dobro.Graphql.SubscriptionTest.GetItem,
-      topic: {Dobro.Graphql.SubscriptionTest.Topics, :progress_topic}
+      topic: {Dobro.Graphql.SubscriptionTest.Topics, :progress_topic},
+      policy: :authenticated
 
     subscription :updated,
       args: Dobro.Graphql.SubscriptionTest.ProgressArgs,
       result: Dobro.Graphql.SubscriptionTest.Item,
-      topic: {Dobro.Graphql.SubscriptionTest.Topics, :progress_topic}
+      topic: {Dobro.Graphql.SubscriptionTest.Topics, :progress_topic},
+      policy: :authenticated
   end
 
   defmodule Notation do
@@ -74,12 +76,57 @@ defmodule Dobro.Graphql.SubscriptionTest do
     end
   end
 
-  test "a query result is reused and the topic function receives the arguments" do
-    field = Schema.__absinthe_type__(:subscription).fields.progress
+  alias Dobro.App.Auth.{AuthContext, TenantContext}
+  alias Dobro.App.ExecutionContext
 
+  defp context(actor, tenant) do
+    %{context: ExecutionContext.new(auth_context: AuthContext.new(actor: actor), tenant: tenant)}
+  end
+
+  defp config(name),
+    do: Absinthe.Type.function(Schema.__absinthe_type__(:subscription).fields[name], :config)
+
+  test "a query result is reused and the topic carries the subscriber's tenant" do
+    field = Schema.__absinthe_type__(:subscription).fields.progress
     assert field.type == :items_get_item_result
-    config = Absinthe.Type.function(field, :config)
-    assert {:ok, topic: "item:7"} = config.(%{id: "7"}, %{})
+
+    tenant = TenantContext.new(%{id: 3, identifier: "acme"})
+
+    assert {:ok, topic: "id:3:item:7"} =
+             config(:progress).(%{id: "7"}, context(%{id: 1, type: "user"}, tenant))
+  end
+
+  test "an anonymous subscriber is refused" do
+    tenant = TenantContext.new(%{id: 3, identifier: "acme"})
+
+    assert {:error, %{message: _}} = config(:progress).(%{id: "7"}, context(nil, tenant))
+  end
+
+  test "publishers send to the owning tenant's topic and the global one" do
+    assert ["id:3:item:7", "global:item:7"] =
+             Dobro.App.Api.publish_topics(ProgressApi, :progress, %{id: "7"}, 3)
+
+    assert ["global:item:7"] =
+             Dobro.App.Api.publish_topics(ProgressApi, :progress, %{id: "7"}, nil)
+  end
+
+  test "a subscription must declare a policy" do
+    assert_raise ArgumentError, ~r/must declare `policy:` or `policies:`/, fn ->
+      Code.compile_quoted(
+        quote do
+          defmodule NoPolicyApi do
+            use Dobro.App.Api,
+              port: Dobro.Graphql.SubscriptionTest.ItemsPort,
+              context: {Dobro.Graphql.SubscriptionTest, :items}
+
+            subscription :progress,
+              args: Dobro.Graphql.SubscriptionTest.ProgressArgs,
+              result: Dobro.Graphql.SubscriptionTest.Item,
+              topic: {Dobro.Graphql.SubscriptionTest.Topics, :progress_topic}
+          end
+        end
+      )
+    end
   end
 
   test "a contract result is emitted as an object" do

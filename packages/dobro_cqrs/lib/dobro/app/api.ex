@@ -139,6 +139,8 @@ defmodule Dobro.App.Api do
   """
   defmacro subscription(name, opts) do
     env = __CALLER__
+    # Evaluated with the module body, so `policies: @read` sees the attribute.
+    policy_opts = Keyword.take(opts, [:policy, :policies])
     args_mod = Macro.expand(Keyword.fetch!(opts, :args), env)
     result_mod = Macro.expand(Keyword.fetch!(opts, :result), env)
     {topic_mod, topic_fun} = expand_topic!(Keyword.fetch!(opts, :topic), env)
@@ -153,12 +155,79 @@ defmodule Dobro.App.Api do
           args: unquote(args_mod),
           result: unquote(result_mod),
           topic: {unquote(topic_mod), unquote(topic_fun)},
-          surfaces: unquote(surfaces)
+          surfaces: unquote(surfaces),
+          policies: Dobro.App.Api.Policy.normalize!(unquote(policy_opts), unquote(name))
         ],
         __ENV__
       )
     end
   end
+
+  @doc """
+  Authorizes a subscription like a route (Logger, Auth, Tenant with its
+  `policy:`), and returns its topic prefixed with the subscriber's tenant, so a
+  subscriber only receives its own tenant's messages.
+  """
+  @spec authorize_subscription(module(), atom(), map(), ExecutionContext.t() | map()) ::
+          {:ok, String.t()} | {:error, term()}
+  def authorize_subscription(api, name, args, context) do
+    context = ExecutionContext.new(context)
+    opts = api.__subscriptions__(name)
+    {topic_mod, topic_fun} = Keyword.fetch!(opts, :topic)
+
+    Pipeline.execute(
+      Pipeline.PipelineContext.new(%{
+        name: {api, name},
+        type: :subscription,
+        policy: Keyword.fetch!(opts, :policies),
+        resource: Dobro.App.Api.Policy.namespace(api.__context__()),
+        middleware: default_middleware(),
+        surfaces: Keyword.get(opts, :surfaces, []),
+        args: args,
+        run: fn ->
+          {:ok,
+           topic_prefix(context.tenant) <> ":" <> topic_for(topic_mod, topic_fun, args, context)}
+        end
+      }),
+      context
+    )
+  end
+
+  @doc """
+  The topics to publish a subscription's message on: the owning tenant's, and
+  the global one admins (working without a tenant) subscribe to.
+
+  A topic function of arity 2 also gets an execution context (the
+  subscriber's when subscribing; `context` here when publishing), e.g. to make
+  a topic per user.
+  """
+  @spec publish_topics(module(), atom(), map(), term(), ExecutionContext.t() | nil) ::
+          [String.t()]
+  def publish_topics(api, name, args, tenant_id, context \\ nil) do
+    {topic_mod, topic_fun} = Keyword.fetch!(api.__subscriptions__(name), :topic)
+    base = topic_for(topic_mod, topic_fun, args, context)
+    global = "global:" <> base
+
+    if is_nil(tenant_id), do: [global], else: ["id:#{tenant_id}:" <> base, global]
+  end
+
+  defp topic_for(topic_mod, topic_fun, args, context) do
+    Code.ensure_loaded(topic_mod)
+
+    if function_exported?(topic_mod, topic_fun, 2),
+      do: apply(topic_mod, topic_fun, [args, context]),
+      else: apply(topic_mod, topic_fun, [args])
+  end
+
+  defp topic_prefix(%Dobro.App.Auth.TenantContext{id: id}) when not is_nil(id), do: "id:#{id}"
+  defp topic_prefix(%Dobro.App.Auth.GlobalContext{}), do: "global"
+
+  defp topic_prefix(tenant),
+    do:
+      raise(
+        ArgumentError,
+        "a subscription needs a tenant or global context, got: #{inspect(tenant)}"
+      )
 
   defp expand_topic!({module_ast, fun}, caller) when is_atom(fun) do
     case Macro.expand(module_ast, caller) do

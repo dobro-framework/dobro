@@ -950,7 +950,7 @@ defmodule Dobro.Graphql.Schema do
     opts = api_module.__subscriptions__(name)
     args_mod = Keyword.fetch!(opts, :args)
     result_mod = Keyword.fetch!(opts, :result)
-    {topic_mod, topic_fun} = Keyword.fetch!(opts, :topic)
+    {topic_mod, _topic_fun} = Keyword.fetch!(opts, :topic)
 
     Code.ensure_compiled!(args_mod)
     Code.ensure_compiled!(result_mod)
@@ -971,8 +971,17 @@ defmodule Dobro.Graphql.Schema do
         field unquote(name), unquote(result_type) do
           unquote_splicing(arg_blocks)
 
-          config(fn args, _resolution ->
-            {:ok, topic: unquote(topic_mod).unquote(topic_fun)(args)}
+          # Authorized like a route; the topic carries the subscriber's tenant.
+          config(fn args, %{context: context} ->
+            case Dobro.App.Api.authorize_subscription(
+                   unquote(api_module),
+                   unquote(name),
+                   args,
+                   context
+                 ) do
+              {:ok, topic} -> {:ok, topic: topic}
+              {:error, error} -> {:error, Dobro.Graphql.Helpers.Errors.to_absinthe_error(error)}
+            end
           end)
         end
       end
