@@ -72,7 +72,8 @@ defmodule Dobro.Domain.Aggregate do
     quote location: :keep do
       use Invariants
       use Schema
-      import Dobro.State
+      # Read-only checks only: an aggregate changes state through events.
+      import Dobro.State, only: [changed?: 0, changed?: 1, precondition: 2]
       import Dobro.Pipeline
       import Dobro.Domain.Aggregate
       import Dobro.Domain.Aggregate.EventMacros
