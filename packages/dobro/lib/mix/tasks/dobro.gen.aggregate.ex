@@ -459,12 +459,12 @@ if Code.ensure_loaded?(Igniter) do
       route :get_#{meta.singular},
         query: #{meta.aggregate_name}Queries.Get#{meta.aggregate_name},
         to: #{meta.aggregate_name}Queries.Handler,
-        policies: @read
+        policy: @read
 
       route :list_#{meta.table},
         query: #{meta.aggregate_name}Queries.List#{meta.list_name},
         to: #{meta.aggregate_name}Queries.Handler,
-        policies: @read
+        policy: @read
 
       route :create_#{meta.singular},
         command: #{meta.aggregate_name}Commands.Create#{meta.aggregate_name},

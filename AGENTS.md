@@ -20,7 +20,7 @@ A query handler's `call` reads only what the request selected (its GraphQL field
 
 ## Authorization
 
-Every route and subscription declares `policy:` or `policies:`. A subscription's topic carries the subscriber's tenant (`Dobro.App.Api.authorize_subscription/4`), so publishers build topics with `Dobro.App.Api.publish_topics/5`, never by hand.
+Every route and subscription declares `policy:`: one action, or a list of which any passes (`policy: [:read, :manage]`). A subscription's topic carries the subscriber's tenant (`Dobro.App.Api.authorize_subscription/4`), so publishers build topics with `Dobro.App.Api.publish_topics/5`, never by hand.
 
 A route called inside an authorized route, by the same actor, skips its own authorization (a task reading its list items). An `:authenticated` route does not grant that. Calls the caller did not choose, such as an AI model's tool calls, run through `Dobro.App.Api.Middleware.Auth.top_level/1`, so they are checked against the user's own grants.
 

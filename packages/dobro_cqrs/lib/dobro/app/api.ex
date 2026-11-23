@@ -139,7 +139,7 @@ defmodule Dobro.App.Api do
   """
   defmacro subscription(name, opts) do
     env = __CALLER__
-    # Evaluated with the module body, so `policies: @read` sees the attribute.
+    # Evaluated with the module body, so `policy: @read` sees the attribute.
     policy_opts = Keyword.take(opts, [:policy, :policies])
     args_mod = Macro.expand(Keyword.fetch!(opts, :args), env)
     result_mod = Macro.expand(Keyword.fetch!(opts, :result), env)
@@ -154,7 +154,7 @@ defmodule Dobro.App.Api do
           result: unquote(result_mod),
           topic: {unquote(topic_mod), unquote(topic_fun)},
           surfaces: unquote(surfaces),
-          policies: Dobro.App.Api.Policy.normalize!(unquote(policy_opts), unquote(name))
+          policy: Dobro.App.Api.Policy.normalize!(unquote(policy_opts), unquote(name))
         ],
         __ENV__
       )
@@ -177,7 +177,7 @@ defmodule Dobro.App.Api do
       Pipeline.PipelineContext.new(%{
         name: {api, name},
         type: :subscription,
-        policy: Keyword.fetch!(opts, :policies),
+        policy: Keyword.fetch!(opts, :policy),
         resource: Dobro.App.Api.Policy.namespace(api.__context__()),
         middleware: default_middleware(),
         surfaces: Keyword.get(opts, :surfaces, []),
@@ -255,7 +255,7 @@ defmodule Dobro.App.Api do
   defmacro route(name, opts \\ []) do
     env = __CALLER__
 
-    # Evaluated with the module body, so `policies: @read` sees the attribute.
+    # Evaluated with the module body, so `policy: @read` sees the attribute.
     policy_opts = Keyword.take(opts, [:policy, :policies])
     handler_mod = Keyword.fetch!(opts, :to)
     command_mod = Keyword.get(opts, :command)
@@ -335,7 +335,7 @@ defmodule Dobro.App.Api do
               unquote(__MODULE__).__command__(
                 unquote(name),
                 unquote(query_or_cmd_mod),
-                Keyword.put(unquote(route_opts), :policies, @dobro_route_policy),
+                Keyword.put(unquote(route_opts), :policy, @dobro_route_policy),
                 __ENV__
               )
             end
@@ -345,7 +345,7 @@ defmodule Dobro.App.Api do
               unquote(__MODULE__).__query__(
                 unquote(name),
                 unquote(query_or_cmd_mod),
-                Keyword.put(unquote(route_opts), :policies, @dobro_route_policy),
+                Keyword.put(unquote(route_opts), :policy, @dobro_route_policy),
                 __ENV__
               )
             end

@@ -8,8 +8,8 @@ defmodule Dobro.App.Api.PolicyTest do
       assert Policy.normalize!([policy: :manage], :r) == ["manage"]
     end
 
-    test "policies keep their order and drop duplicates" do
-      assert Policy.normalize!([policies: [:read, :manage, :read]], :r) == ["read", "manage"]
+    test "a list keeps its order and drops duplicates" do
+      assert Policy.normalize!([policy: [:read, :manage, :read]], :r) == ["read", "manage"]
     end
 
     test "subgroup actions are allowed" do
@@ -18,12 +18,12 @@ defmodule Dobro.App.Api.PolicyTest do
 
     test "special policies stand alone" do
       assert Policy.normalize!([policy: :public], :r) == :public
-      assert Policy.normalize!([policies: [:authenticated]], :r) == :authenticated
+      assert Policy.normalize!([policy: [:authenticated]], :r) == :authenticated
     end
 
     test "special policies cannot be combined" do
       assert_raise ArgumentError, ~r/cannot be combined/, fn ->
-        Policy.normalize!([policies: [:public, :read]], :r)
+        Policy.normalize!([policy: [:public, :read]], :r)
       end
     end
 
@@ -31,9 +31,9 @@ defmodule Dobro.App.Api.PolicyTest do
       assert_raise ArgumentError, ~r/must declare/, fn -> Policy.normalize!([], :r) end
     end
 
-    test "a route cannot declare both options" do
-      assert_raise ArgumentError, ~r/both/, fn ->
-        Policy.normalize!([policy: :read, policies: [:manage]], :r)
+    test "policies: is not an option" do
+      assert_raise ArgumentError, ~r/`policies:` is not an option/, fn ->
+        Policy.normalize!([policies: [:read, :manage]], :r)
       end
     end
 
@@ -46,7 +46,7 @@ defmodule Dobro.App.Api.PolicyTest do
     end
 
     test "an empty list is rejected" do
-      assert_raise ArgumentError, ~r/empty/, fn -> Policy.normalize!([policies: []], :r) end
+      assert_raise ArgumentError, ~r/empty/, fn -> Policy.normalize!([policy: []], :r) end
     end
   end
 

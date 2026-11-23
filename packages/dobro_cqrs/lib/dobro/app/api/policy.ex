@@ -6,8 +6,8 @@ defmodule Dobro.App.Api.Policy do
   context namespace (`{Fm.Tenants, :tenants}` → `"tenants"`), the same key as
   `namespace.route_name` route keys.
 
-      route :get_tenant, query: …, policies: [:read, :manage]   # any listed action passes
-      route :rename_tenant, command: …, policy: :manage         # sugar for policies: [:manage]
+      route :get_tenant, query: …, policy: [:read, :manage]   # any listed action passes
+      route :rename_tenant, command: …, policy: :manage       # one action
 
   Actions are freeform atoms (`:rename`, `:"categories/read"`). They must not
   contain `?` or be `*`, so they never collide with Rails policy actions
@@ -25,32 +25,29 @@ defmodule Dobro.App.Api.Policy do
   @type t :: :public | :authenticated | [String.t()]
 
   @doc """
-  Normalises a route's `policy:` / `policies:` options at compile time.
+  Normalises a route's `policy:` (one action, or a list of which any passes) at
+  compile time.
 
   Raises `ArgumentError` when neither or both are given, or an action is invalid.
   """
   @spec normalize!(keyword(), atom()) :: t()
   def normalize!(opts, route_name) do
-    case {Keyword.fetch(opts, :policy), Keyword.fetch(opts, :policies)} do
-      {:error, :error} ->
-        raise ArgumentError, "route #{inspect(route_name)} must declare `policy:` or `policies:`"
+    if Keyword.has_key?(opts, :policies) do
+      raise ArgumentError,
+            "route #{inspect(route_name)}: `policies:` is not an option; use `policy:` " <>
+              "with one action or a list"
+    end
 
-      {{:ok, _}, {:ok, _}} ->
-        raise ArgumentError,
-              "route #{inspect(route_name)} declares both `policy:` and `policies:`; use one"
-
-      {{:ok, policy}, :error} ->
-        normalize_list!([policy], route_name)
-
-      {:error, {:ok, policies}} ->
-        normalize_list!(List.wrap(policies), route_name)
+    case Keyword.fetch(opts, :policy) do
+      :error -> raise ArgumentError, "route #{inspect(route_name)} must declare `policy:`"
+      {:ok, policy} -> normalize_list!(List.wrap(policy), route_name)
     end
   end
 
   defp normalize_list!([special], _route_name) when special in @special, do: special
 
   defp normalize_list!([], route_name) do
-    raise ArgumentError, "route #{inspect(route_name)} has an empty `policies:` list"
+    raise ArgumentError, "route #{inspect(route_name)} has an empty `policy:` list"
   end
 
   defp normalize_list!(actions, route_name) do
@@ -115,7 +112,7 @@ defmodule Dobro.App.Api.Policy do
       end
 
     case entry do
-      {_mod, opts} -> {namespace(api_module.__context__()), Keyword.fetch!(opts, :policies)}
+      {_mod, opts} -> {namespace(api_module.__context__()), Keyword.fetch!(opts, :policy)}
       nil -> nil
     end
   end

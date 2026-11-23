@@ -111,7 +111,7 @@ defmodule Dobro.Graphql.SubscriptionTest do
   end
 
   test "a subscription must declare a policy" do
-    assert_raise ArgumentError, ~r/must declare `policy:` or `policies:`/, fn ->
+    assert_raise ArgumentError, ~r/must declare `policy:`/, fn ->
       Code.compile_quoted(
         quote do
           defmodule NoPolicyApi do
