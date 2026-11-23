@@ -245,6 +245,14 @@ defmodule Dobro.App.Api do
           "subscription topic must be {module, function}, got: #{inspect(other)}"
   end
 
+  @doc """
+  Declares a route: a function `name(args, context)` that runs a query or
+  command through the API middleware.
+
+  The route is on the API's `surfaces:` plus its own `surfaces:`. With
+  `internal: true` it is on none: another context calls it in-process (for
+  example from a specification), and no GraphQL schema or AI catalog lists it.
+  """
   defmacro route(name, opts \\ []) do
     env = __CALLER__
 
@@ -264,9 +272,7 @@ defmodule Dobro.App.Api do
     end
 
     description = Keyword.get(opts, :description)
-    route_surfaces = List.wrap(Keyword.get(opts, :surfaces, []))
-    api_surfaces = Module.get_attribute(env.module, :api_surfaces) || []
-    effective_surfaces = Enum.uniq(api_surfaces ++ route_surfaces)
+    effective_surfaces = route_surfaces!(name, opts, env)
     explicit_result = expand_result(Keyword.get(opts, :result), __CALLER__)
 
     {type, query_or_cmd_mod} =
@@ -369,6 +375,24 @@ defmodule Dobro.App.Api do
           context
         )
       end
+    end
+  end
+
+  # A route is on its API's surfaces plus its own. `internal: true` puts it on
+  # none: other contexts call it in-process, and no client or tool sees it.
+  defp route_surfaces!(name, opts, env) do
+    route_surfaces = List.wrap(Keyword.get(opts, :surfaces, []))
+
+    case Keyword.get(opts, :internal, false) do
+      true when route_surfaces != [] ->
+        raise ArgumentError, "route #{name}: `internal: true` cannot also list `surfaces:`"
+
+      true ->
+        []
+
+      false ->
+        api_surfaces = Module.get_attribute(env.module, :api_surfaces) || []
+        Enum.uniq(api_surfaces ++ route_surfaces)
     end
   end
 

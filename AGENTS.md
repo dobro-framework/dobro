@@ -28,7 +28,7 @@ Write-repo mappings are generic field and association mappings. A missing link-t
 
 Enums, commands, and queries are defined in the application layer. GraphQL, and later REST or a CLI, project them. Transport details do not go in the domain.
 
-GraphQL route surfaces are additive. A module-level `surfaces:` list applies to every route, and a route's own `surfaces:` are appended. With no module list, each route opts itself in.
+GraphQL route surfaces are additive. A module-level `surfaces:` list applies to every route, and a route's own `surfaces:` are appended. With no module list, each route opts itself in. A route with `internal: true` is on no surface: other contexts call it in-process (a specification asking whether a tenant has templates), and no schema or AI catalog lists it.
 
 Integration events are a pluggable bus. Subscribers do not know the backing store. Dobro does not depend on Oban. The host application chooses the job runner.
 
