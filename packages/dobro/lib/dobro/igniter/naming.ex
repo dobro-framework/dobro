@@ -93,7 +93,7 @@ defmodule Dobro.Igniter.Naming do
   end
 
   @doc "Route policies for a query: readers and managers."
-  def policy_read, do: [:read, :manage]
+  def policy_read_or_manage, do: [:read, :manage]
 
   @doc "Route policy for a command."
   def policy_manage, do: :manage

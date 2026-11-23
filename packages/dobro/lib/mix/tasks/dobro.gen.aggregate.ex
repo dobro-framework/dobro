@@ -445,7 +445,7 @@ if Code.ensure_loaded?(Igniter) do
       api = Naming.api_module(meta.bc_module)
       commands = Module.concat([meta.bc_module, App, :"#{meta.aggregate_name}Commands"])
       queries = Module.concat([meta.bc_module, App, :"#{meta.aggregate_name}Queries"])
-      read = Naming.policy_read()
+      read_or_manage = Naming.policy_read_or_manage()
       manage = Naming.policy_manage()
 
       routes = """
@@ -453,18 +453,18 @@ if Code.ensure_loaded?(Igniter) do
       alias #{inspect(queries)}
 
       # Policies are actions on this Api's namespace (#{meta.context_atom})
-      @read #{inspect(read)}
+      @read_or_manage #{inspect(read_or_manage)}
       @manage #{inspect(manage)}
 
       route :get_#{meta.singular},
         query: #{meta.aggregate_name}Queries.Get#{meta.aggregate_name},
         to: #{meta.aggregate_name}Queries.Handler,
-        policy: @read
+        policy: @read_or_manage
 
       route :list_#{meta.table},
         query: #{meta.aggregate_name}Queries.List#{meta.list_name},
         to: #{meta.aggregate_name}Queries.Handler,
-        policy: @read
+        policy: @read_or_manage
 
       route :create_#{meta.singular},
         command: #{meta.aggregate_name}Commands.Create#{meta.aggregate_name},

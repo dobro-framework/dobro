@@ -87,7 +87,7 @@ if Code.ensure_loaded?(Igniter) do
       # route :get_thing,
       #   query: #{inspect(bc_module)}.App.ThingQueries.GetThing,
       #   to: #{inspect(bc_module)}.App.ThingQueries.Handler,
-      #   policy: #{inspect(Naming.policy_read())}
+      #   policy: #{inspect(Naming.policy_read_or_manage())}
       """)
     end
 
