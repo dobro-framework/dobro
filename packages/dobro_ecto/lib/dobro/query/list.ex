@@ -28,13 +28,13 @@ defmodule Dobro.Query.List do
     context = context_from_opts(opts)
 
     with :ok <- validate_params(params, spec),
-         {:ok, params} <- cast_filter_values(params, spec) do
+         {:ok, params} <- Filter.cast_filter_values(params, spec) do
       page_fields = Helpers.needed_fields(spec, selection, params)
       # COUNT only needs joins required by filters — not display joins (e.g. names).
       count_fields =
         params
         |> filter_fields()
-        |> Enum.map(&normalize_field_name/1)
+        |> Enum.map(&Filter.normalize_field_name/1)
         |> Enum.filter(&Map.has_key?(spec.fields, &1))
 
       base = base_query(queryable, spec)
@@ -42,13 +42,13 @@ defmodule Dobro.Query.List do
       count_queryable =
         base
         |> maybe_apply_joins(spec, count_fields, context)
-        |> apply_filters(spec, params)
+        |> Filter.apply_filters(spec, params)
 
       page_queryable =
         base
         |> maybe_apply_joins(spec, page_fields, context)
         |> maybe_apply_select(spec, page_fields)
-        |> apply_filters(spec, params)
+        |> Filter.apply_filters(spec, params)
         |> apply_order(spec, params)
 
       paginate(page_queryable, count_queryable, params, spec, opts)
@@ -70,7 +70,7 @@ defmodule Dobro.Query.List do
   end
 
   defp filter_fields(%{filters: filters}) when is_list(filters) do
-    Enum.map(filters, fn filter -> normalize_field_name(field_name(filter)) end)
+    Enum.map(filters, fn filter -> Filter.field_key(filter) end)
   end
 
   defp filter_fields(_), do: []
@@ -90,7 +90,7 @@ defmodule Dobro.Query.List do
 
   defp validate_filter_fields(errors, %{filters: filters}, spec) when is_list(filters) do
     Enum.reduce(filters, errors, fn filter, acc ->
-      field = field_name(filter) |> normalize_field_name()
+      field = Filter.field_key(filter)
 
       acc =
         if MapSet.member?(spec.filterable, field),
@@ -112,7 +112,7 @@ defmodule Dobro.Query.List do
 
   defp validate_sort_fields(errors, %{order_by: order_by}, spec) when is_list(order_by) do
     Enum.reduce(order_by, errors, fn field, acc ->
-      field = normalize_field_name(field)
+      field = Filter.normalize_field_name(field)
 
       if MapSet.member?(spec.sortable, field),
         do: acc,
@@ -121,57 +121,6 @@ defmodule Dobro.Query.List do
   end
 
   defp validate_sort_fields(errors, _, _), do: errors
-
-  defp cast_filter_values(%{filters: filters} = params, spec) when is_list(filters) do
-    casted = Enum.map(filters, &cast_filter_value(&1, spec))
-    {:ok, %{params | filters: casted}}
-  end
-
-  defp cast_filter_values(params, _spec), do: {:ok, params}
-
-  # Always succeeds: invalid ops/fields pass through; bad values become unmatchable.
-  defp cast_filter_value(filter, spec) do
-    field = field_name(filter) |> normalize_field_name()
-
-    with {:ok, op} <- filter_op(filter),
-         {:ok, source} <- Map.fetch(spec.fields, field),
-         type = Map.get(spec.types, field) || ecto_type(spec, source),
-         {:ok, value} <- Filter.cast_value(type, op, filter_value(filter)) do
-      put_filter_value(filter, value)
-    else
-      :error ->
-        filter
-
-      {:error, :invalid_op} ->
-        filter
-
-      {:error, :invalid_filter_value} ->
-        # e.g. Equals "abc" on an :id column — match nothing rather than fail the query
-        put_filter_value(filter, Filter.unmatchable())
-    end
-  end
-
-  defp ecto_type(%Spec{schema: schema}, {:column, _binding, column}) do
-    schema.__schema__(:type, column)
-  end
-
-  defp ecto_type(%Spec{joins: joins}, {:join, join_name, column}) do
-    case Enum.find(joins, &(&1.name == join_name)) do
-      %{schema: schema} -> schema.__schema__(:type, column)
-      nil -> nil
-    end
-  end
-
-  defp ecto_type(_spec, {:expr, _}), do: nil
-  defp ecto_type(_spec, {:join_expr, _, _}), do: nil
-
-  defp put_filter_value(%{} = filter, value) when is_map_key(filter, :value),
-    do: %{filter | value: value}
-
-  defp put_filter_value(%{} = filter, value) when is_map_key(filter, "value"),
-    do: Map.put(filter, "value", value)
-
-  defp put_filter_value(filter, value), do: Map.put(filter, :value, value)
 
   defp maybe_apply_joins(%Ecto.Query{select: %{expr: _}} = queryable, _spec, _fields, _context),
     do: queryable
@@ -208,72 +157,12 @@ defmodule Dobro.Query.List do
 
   defp select_expr({:expr, expr}, _spec), do: Spec.resolve_expr(expr)
 
-  defp apply_filters(queryable, spec, %{filters: filters} = params) when is_list(filters) do
-    case filter_logic(params) do
-      :or -> apply_or_filters(queryable, spec, filters)
-      :and -> Enum.reduce(filters, queryable, &apply_filter(&2, spec, &1))
-    end
-  end
-
-  defp apply_filters(queryable, _, _), do: queryable
-
-  defp filter_logic(params) do
-    params
-    |> Map.get(:filter_logic, Map.get(params, "filter_logic", "and"))
-    |> normalize_filter_logic()
-  end
-
-  defp normalize_filter_logic(logic) when logic in [:or, :OR, "or", "OR", "Or"], do: :or
-  defp normalize_filter_logic(logic) when logic in [:and, :AND, "and", "AND", "And"], do: :and
-  defp normalize_filter_logic(_), do: :and
-
-  defp apply_or_filters(queryable, spec, filters) do
-    dynamics =
-      filters
-      |> Enum.map(&filter_dynamic(spec, &1))
-      |> Enum.reject(&is_nil/1)
-
-    case dynamics do
-      [] ->
-        queryable
-
-      [only] ->
-        where(queryable, ^only)
-
-      [first | rest] ->
-        combined = Enum.reduce(rest, first, fn dynamic, acc -> dynamic(^acc or ^dynamic) end)
-        where(queryable, ^combined)
-    end
-  end
-
-  defp filter_dynamic(spec, filter) do
-    field = field_name(filter) |> normalize_field_name()
-
-    with {:ok, op} <- filter_op(filter),
-         {:ok, source} <- Map.fetch(spec.fields, field) do
-      Filter.dynamic_condition(source, op, filter_value(filter))
-    else
-      _ -> nil
-    end
-  end
-
-  defp apply_filter(queryable, spec, filter) do
-    field = field_name(filter) |> normalize_field_name()
-
-    with {:ok, op} <- filter_op(filter),
-         {:ok, source} <- Map.fetch(spec.fields, field) do
-      Filter.apply(queryable, source, op, filter_value(filter))
-    else
-      _ -> queryable
-    end
-  end
-
   defp apply_order(queryable, spec, %{order_by: order_by, order_directions: directions})
        when is_list(order_by) and order_by != [] and is_list(directions) do
     orders =
       Enum.zip(order_by, directions)
       |> Enum.map(fn {field, direction} ->
-        {parse_direction(direction), order_expr(spec, normalize_field_name(field))}
+        {parse_direction(direction), order_expr(spec, Filter.normalize_field_name(field))}
       end)
 
     order_by(queryable, ^orders)
@@ -282,7 +171,9 @@ defmodule Dobro.Query.List do
   defp apply_order(queryable, spec, %{order_by: order_by})
        when is_list(order_by) and order_by != [] do
     orders =
-      Enum.map(order_by, fn field -> {:asc, order_expr(spec, normalize_field_name(field))} end)
+      Enum.map(order_by, fn field ->
+        {:asc, order_expr(spec, Filter.normalize_field_name(field))}
+      end)
 
     order_by(queryable, ^orders)
   end
@@ -447,15 +338,9 @@ defmodule Dobro.Query.List do
     Map.get(params, key) || Map.get(params, Atom.to_string(key)) || default
   end
 
-  defp field_name(%{field: field}), do: field
-  defp field_name(%{"field" => field}), do: field
-
   defp filter_op(%{op: op}), do: Filter.parse_op(op)
   defp filter_op(%{"op" => op}), do: Filter.parse_op(op)
   defp filter_op(_), do: {:error, :invalid_op}
-
-  defp filter_value(%{value: value}), do: value
-  defp filter_value(%{"value" => value}), do: value
 
   defp parse_direction(dir) when dir in [:asc, :desc, "asc", "desc", "ASC", "DESC"] do
     dir |> to_string() |> String.downcase() |> String.to_existing_atom()
@@ -463,13 +348,4 @@ defmodule Dobro.Query.List do
 
   defp parse_direction(_), do: :asc
 
-  defp normalize_field_name(field) when is_atom(field), do: field
-
-  defp normalize_field_name(field) when is_binary(field) do
-    field
-    |> Macro.underscore()
-    |> String.to_existing_atom()
-  rescue
-    ArgumentError -> field
-  end
 end

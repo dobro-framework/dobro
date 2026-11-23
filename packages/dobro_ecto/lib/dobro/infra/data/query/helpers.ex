@@ -144,18 +144,6 @@ defmodule Dobro.Infra.Data.Query.Helpers do
     end)
   end
 
-  @doc "Spec-aware wrapper — applies joins required by selection and query params."
-  def apply_spec_joins(queryable, %Spec{} = spec, selection, params, context \\ nil) do
-    needed = needed_fields(spec, selection, params)
-    apply_joins(queryable, spec, needed, context)
-  end
-
-  @doc "Spec-aware wrapper — projects fields required by selection and query params."
-  def apply_spec_select(queryable, %Spec{} = spec, selection, params) do
-    needed = needed_fields(spec, selection, params)
-    apply_select(queryable, spec.fields, needed)
-  end
-
   @doc "Projects `needed_fields` from the queryable."
   @spec apply_select(Ecto.Queryable.t(), map(), [atom()]) :: Ecto.Queryable.t()
   def apply_select(%Ecto.Query{select: %{expr: _}} = queryable, _fields, _needed_fields),
@@ -170,11 +158,6 @@ defmodule Dobro.Infra.Data.Query.Helpers do
       end)
 
     from(q in queryable, select: ^select_map)
-  end
-
-  @doc "Spec-aware wrapper — applies conditional preloads from a query spec."
-  def apply_spec_preloads(queryable, %Spec{} = spec, context) do
-    apply_preloads(queryable, spec.preloads, selection(context), context)
   end
 
   @doc "Applies conditional association preloads based on `selection`."

@@ -86,18 +86,9 @@ defmodule Dobro.AI.ApiCatalog do
 
   defp tool_name(api_module, query_module) do
     context = api_module.__context__()
-    api_namespace = namespace_for_context(context)
+    api_namespace = Dobro.App.Api.Policy.namespace(context)
     query_name = query_module |> Module.split() |> List.last() |> Macro.underscore()
     [api_namespace, query_name] |> Enum.reject(&is_nil/1) |> Enum.join("_")
-  end
-
-  defp namespace_for_context({_context, namespace}), do: namespace
-
-  defp namespace_for_context(context) when is_atom(context) do
-    context
-    |> Module.split()
-    |> Enum.slice(1..-1//1)
-    |> Enum.map_join("_", &String.downcase/1)
   end
 
   defp maybe_with_selection(schema, query_module) do

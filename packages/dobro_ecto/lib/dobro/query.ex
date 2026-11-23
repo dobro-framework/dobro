@@ -5,9 +5,7 @@ defmodule Dobro.Query do
 
   import Ecto.Query
 
-  alias Dobro.Query.List, as: ListQuery
   alias Dobro.Query.Params
-  alias Dobro.Infra.Data.Query.Spec
 
   @doc """
   Filters a query to records where `field` equals `value`.
@@ -21,64 +19,6 @@ defmodule Dobro.Query do
     else
       from(q in queryable, where: field(q, ^field) == ^value)
     end
-  end
-
-  @doc """
-  Validates and runs the given queryable and params using the list query runner.
-
-  For read repositories using `defquery`, prefer `Dobro.Infra.Data.Query.Runner`.
-  """
-  def validate_and_run(queryable, params, opts \\ []) do
-    spec = simple_list_spec(Keyword.fetch!(opts, :for), opts)
-    selection = Keyword.get(opts, :selection)
-
-    ListQuery.run(queryable, params, spec, selection: selection)
-  end
-
-  defp simple_list_spec(schema_module, opts) do
-    %Dobro.Infra.Data.Query.Spec{
-      module: :default,
-      repo: nil,
-      type: :list,
-      schema: schema_module,
-      root_binding: Spec.infer_root_binding(schema_module),
-      fields: simple_fields(schema_module),
-      joins: [],
-      filterable: MapSet.new(Keyword.get(opts, :filterable, default_filterable(schema_module))),
-      sortable: MapSet.new(Keyword.get(opts, :sortable, default_sortable(schema_module))),
-      default_limit: Keyword.get(opts, :default_limit, 10)
-    }
-  end
-
-  defp simple_fields(schema_module) do
-    schema_module.__schema__(:fields)
-    |> Kernel.--(schema_module.__schema__(:embeds))
-    |> Enum.reject(&(&1 in [:version, :inserted_at, :updated_at, :created_at]))
-    |> Map.new(fn field -> {field, {:column, Spec.infer_root_binding(schema_module), field}} end)
-  end
-
-  defp default_filterable(schema_module) do
-    case schema_module.__info__(:attributes) do
-      attributes ->
-        case Keyword.get(attributes, :list_filterable, []) do
-          [] -> schema_fields(schema_module) -- [:id]
-          fields -> fields
-        end
-    end
-  end
-
-  defp default_sortable(schema_module) do
-    case schema_module.__info__(:attributes) do
-      attributes ->
-        case Keyword.get(attributes, :list_sortable, []) do
-          [] -> schema_fields(schema_module)
-          fields -> fields
-        end
-    end
-  end
-
-  defp schema_fields(schema_module) do
-    schema_module.__schema__(:fields) -- schema_module.__schema__(:embeds)
   end
 
   defmodule Tenant do

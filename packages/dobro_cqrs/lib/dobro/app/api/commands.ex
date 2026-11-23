@@ -28,21 +28,8 @@ defmodule Dobro.App.Api.Commands do
   Metadata for admin pickers: key, API module, route name, and argument fields.
   """
   @spec catalog(atom()) :: [map()]
-  def catalog(surface) when is_atom(surface) do
-    routes(surface)
-    |> Enum.map(fn {key, {api, route}} ->
-      {command_mod, opts} = api.__commands__(route)
-
-      %{
-        key: key,
-        api: api,
-        route: route,
-        description: Keyword.get(opts, :description) || command_mod.__description__(),
-        argument_fields: argument_fields(command_mod)
-      }
-    end)
-    |> Enum.sort_by(& &1.key)
-  end
+  def catalog(surface) when is_atom(surface),
+    do: Surface.catalog(routes(surface), :__commands__)
 
   @doc """
   Binds `arguments` against `bindings` and invokes the command route.
@@ -55,7 +42,7 @@ defmodule Dobro.App.Api.Commands do
       when is_binary(command_key) and is_map(registry) do
     with {:ok, route_ref} <- fetch_route(registry, command_key),
          bound <- DataSources.bind_args(arguments || %{}, bindings),
-         {:ok, _result} <- call(route_ref, bound, ctx) do
+         {:ok, _result} <- Surface.invoke(route_ref, bound, ctx) do
       :ok
     end
   end
@@ -65,29 +52,5 @@ defmodule Dobro.App.Api.Commands do
       {:ok, ref} -> {:ok, ref}
       :error -> {:error, Error.new(:unknown_command, description: route_key)}
     end
-  end
-
-  defp call({api, route}, args, ctx) do
-    apply(api, route, [args, ctx])
-  catch
-    :exit, reason -> {:error, reason}
-  end
-
-  defp argument_fields(command_module) do
-    Code.ensure_loaded(command_module)
-
-    cond do
-      function_exported?(command_module, :__fields__, 0) ->
-        Enum.map(command_module.__fields__(), &to_string/1)
-
-      function_exported?(command_module, :__schema__, 0) ->
-        command_module.__schema__()
-        |> Enum.map(fn {name, {_type, _opts}} -> to_string(name) end)
-
-      true ->
-        []
-    end
-  rescue
-    _ -> []
   end
 end

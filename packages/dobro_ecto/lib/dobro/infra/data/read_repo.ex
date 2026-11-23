@@ -129,22 +129,6 @@ defmodule Dobro.Infra.Data.ReadRepo do
       end
     end
 
-    def put_tenant_id(%Context{} = context, tenant_id) do
-      put_in(context.tenant.id, tenant_id)
-    end
-
-    def put_tenant_identifier(%Context{} = context, tenant_identifier) do
-      put_in(context.tenant.identifier, tenant_identifier)
-    end
-
-    def context_for(opts) do
-      tenant_id = Keyword.get(opts, :tenant_id)
-      tenant_identifier = Keyword.get(opts, :tenant_identifier)
-
-      %Context{}
-      |> put_tenant_id(tenant_id)
-      |> put_tenant_identifier(tenant_identifier)
-    end
   end
 
   defmodule NoTenantStrategy do
@@ -182,10 +166,6 @@ defmodule Dobro.Infra.Data.ReadRepo do
       |> Dobro.Infra.Repo.aggregate(aggregate)
     end
 
-    def list(queryable, schema_module, query, _opts \\ []) do
-      queryable
-      |> Dobro.Query.validate_and_run(query, for: schema_module)
-    end
   end
 
   defmodule TenantIdStrategy do
@@ -243,17 +223,6 @@ defmodule Dobro.Infra.Data.ReadRepo do
       queryable
       |> filter_tenant(schema_module, opts)
       |> Dobro.Infra.Repo.aggregate(aggregate)
-    end
-
-    def list(
-          queryable,
-          schema_module,
-          query,
-          opts \\ []
-        ) do
-      queryable
-      |> filter_tenant(schema_module, opts)
-      |> Dobro.Query.validate_and_run(query, for: schema_module)
     end
 
     defp prepare_opts(schema_module, opts) do
@@ -344,15 +313,6 @@ defmodule Dobro.Infra.Data.ReadRepo do
       with {:ok, opts} <- SchemaPrefix.repo_opts(context) do
         queryable
         |> Dobro.Infra.Repo.aggregate(aggregate, opts)
-      end
-    end
-
-    def list(queryable, schema_module, query, opts) do
-      context = context_from_opts(opts)
-
-      with {:ok, opts} <- SchemaPrefix.repo_opts(context) do
-        queryable
-        |> Dobro.Query.validate_and_run(query, for: schema_module, query_opts: opts)
       end
     end
 

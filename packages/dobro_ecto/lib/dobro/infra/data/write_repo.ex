@@ -104,18 +104,6 @@ defmodule Dobro.Infra.Data.WriteRepo do
     def new(attrs) do
       struct(__MODULE__, attrs)
     end
-
-    def context_for(opts) do
-      tenant_id = Keyword.get(opts, :tenant_id)
-      tenant_identifier = Keyword.get(opts, :tenant_identifier)
-
-      %Context{
-        tenant: %TenantContext{
-          id: tenant_id,
-          identifier: tenant_identifier
-        }
-      }
-    end
   end
 
   defmodule UnitOfWork do

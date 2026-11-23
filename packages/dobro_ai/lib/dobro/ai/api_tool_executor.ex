@@ -129,7 +129,7 @@ defmodule Dobro.AI.ApiToolExecutor do
       args_json = args |> stringify_keys() |> Map.new()
       {:ok, Jason.encode!(ToolContract.not_found_payload(name, args_json))}
     else
-      {:ok, Jason.encode!(normalize_result(result))}
+      {:ok, Jason.encode!(Dobro.App.Api.DataSources.normalize_result(result))}
     end
   end
 
@@ -437,27 +437,4 @@ defmodule Dobro.AI.ApiToolExecutor do
 
   # Encode tool results for Jason. Calendar/decimal types must NOT be Map.from_struct'd
   # (that exposes microsecond tuples like {0, 0} which Jason cannot encode).
-  defp normalize_result(%DateTime{} = value), do: DateTime.to_iso8601(value)
-  defp normalize_result(%NaiveDateTime{} = value), do: NaiveDateTime.to_iso8601(value)
-  defp normalize_result(%Date{} = value), do: Date.to_iso8601(value)
-  defp normalize_result(%Time{} = value), do: Time.to_iso8601(value)
-  defp normalize_result(%Decimal{} = value), do: Decimal.to_string(value)
-
-  defp normalize_result(%_{} = struct) do
-    struct
-    |> Map.from_struct()
-    |> Map.delete(:__meta__)
-    |> normalize_result()
-  end
-
-  defp normalize_result(%{} = map) do
-    Map.new(map, fn {key, value} -> {key, normalize_result(value)} end)
-  end
-
-  defp normalize_result(list) when is_list(list), do: Enum.map(list, &normalize_result/1)
-
-  defp normalize_result(tuple) when is_tuple(tuple),
-    do: tuple |> Tuple.to_list() |> normalize_result()
-
-  defp normalize_result(other), do: other
 end

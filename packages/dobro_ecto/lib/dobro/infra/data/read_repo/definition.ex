@@ -92,10 +92,6 @@ defmodule Dobro.Infra.Data.ReadRepo.Definition do
         strategy().aggregate(queryable, schema(), aggregate, opts)
       end
 
-      def list(queryable, query \\ nil, opts \\ []) do
-        strategy().list(queryable, schema(), query, opts)
-      end
-
       def maybe_apply_tenant(queryable, tenant_id, opts \\ []) do
         opts = ReadRepo.tenant_query_opts(schema(), opts)
         Tenant.maybe_apply_tenant(queryable, tenant_id, opts)

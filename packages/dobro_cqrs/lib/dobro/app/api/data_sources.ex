@@ -31,21 +31,8 @@ defmodule Dobro.App.Api.DataSources do
   Metadata for admin pickers: key, API module, route name, and argument fields.
   """
   @spec catalog(atom()) :: [map()]
-  def catalog(surface) when is_atom(surface) do
-    routes(surface)
-    |> Enum.map(fn {key, {api, route}} ->
-      {query_mod, opts} = api.__queries__(route)
-
-      %{
-        key: key,
-        api: api,
-        route: route,
-        description: Keyword.get(opts, :description) || query_mod.__description__(),
-        argument_fields: argument_fields(query_mod)
-      }
-    end)
-    |> Enum.sort_by(& &1.key)
-  end
+  def catalog(surface) when is_atom(surface),
+    do: Surface.catalog(routes(surface), :__queries__)
 
   @doc """
   Resolves `sources` against `bindings`, reusing `memo` entries and `registry`.
@@ -78,7 +65,7 @@ defmodule Dobro.App.Api.DataSources do
           {:ok, cached, memo}
 
         :error ->
-          case call(route_ref, bound, ctx) do
+          case Surface.invoke(route_ref, bound, ctx) do
             {:ok, result} ->
               normalised = normalize_result(result)
               {:ok, normalised, Map.put(memo, memo_key, normalised)}
@@ -106,12 +93,6 @@ defmodule Dobro.App.Api.DataSources do
       {:ok, ref} -> {:ok, ref}
       :error -> {:error, Error.new(:unknown_data_source, description: route_key)}
     end
-  end
-
-  defp call({api, route}, args, ctx) do
-    apply(api, route, [args, ctx])
-  catch
-    :exit, reason -> {:error, reason}
   end
 
   @doc false
@@ -152,24 +133,6 @@ defmodule Dobro.App.Api.DataSources do
   end
 
   defp get_in_binding(_bindings, _path), do: nil
-
-  defp argument_fields(query_module) do
-    Code.ensure_loaded(query_module)
-
-    cond do
-      function_exported?(query_module, :__fields__, 0) ->
-        Enum.map(query_module.__fields__(), &to_string/1)
-
-      function_exported?(query_module, :__schema__, 0) ->
-        query_module.__schema__()
-        |> Enum.map(fn {name, {_type, _opts}} -> to_string(name) end)
-
-      true ->
-        []
-    end
-  rescue
-    _ -> []
-  end
 
   defp atomize_key(key) when is_atom(key), do: key
 

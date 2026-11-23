@@ -51,7 +51,6 @@ defmodule Dobro.App.QueryHandler.Pipeline do
     end
   end
 
-
   defp normalize_error_message(%Dobro.Error{reason: _reason, description: description})
        when is_binary(description) and description != "" do
     description
@@ -218,22 +217,4 @@ defmodule Dobro.App.QueryHandler.Pipeline do
 
   def finalize(%Pipeline{} = pipeline, keys), do: Pipeline.finalize(pipeline, keys)
   def finalize(%Pipeline{} = pipeline), do: Pipeline.finalize(pipeline)
-
-  @doc "Enriches query input with values from the execution context."
-  def prepare_input(%_{} = input, provide, context) do
-    prepare_input(Map.from_struct(input), provide, context)
-  end
-
-  def prepare_input(%{} = input, provide, _context) when provide == [] do
-    input
-  end
-
-  def prepare_input(%{} = input, provide, context) do
-    provide
-    |> Enum.reduce(input, fn
-      :tenant_id, acc -> Map.put(acc, :tenant_id, context.tenant.id)
-      :tenant_identifier, acc -> Map.put(acc, :tenant_identifier, context.tenant.identifier)
-      key, _ -> raise "Cannot provide: #{key}"
-    end)
-  end
 end

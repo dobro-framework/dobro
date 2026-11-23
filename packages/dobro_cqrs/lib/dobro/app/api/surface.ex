@@ -165,4 +165,55 @@ defmodule Dobro.App.Api.Surface do
       []
     end
   end
+
+  @doc """
+  Picker metadata for `routes` (`%{key => {api, route}}`): key, API module,
+  route name, description and argument fields. `export` is `:__queries__` or
+  `:__commands__`, as the routes are queries or commands.
+  """
+  @spec catalog(%{String.t() => {module(), atom()}}, :__queries__ | :__commands__) :: [map()]
+  def catalog(routes, export) when export in [:__queries__, :__commands__] do
+    routes
+    |> Enum.map(fn {key, {api, route}} ->
+      {message_mod, opts} = apply(api, export, [route])
+
+      %{
+        key: key,
+        api: api,
+        route: route,
+        description: Keyword.get(opts, :description) || message_mod.__description__(),
+        argument_fields: argument_fields(message_mod)
+      }
+    end)
+    |> Enum.sort_by(& &1.key)
+  end
+
+  @doc "Calls a route in-process; an exit becomes an error."
+  @spec invoke({module(), atom()}, map(), Dobro.App.ExecutionContext.t()) ::
+          {:ok, term()} | {:error, term()}
+  def invoke({api, route}, args, ctx) do
+    apply(api, route, [args, ctx])
+  catch
+    :exit, reason -> {:error, reason}
+  end
+
+  @doc "The field names a query or command takes, as strings."
+  @spec argument_fields(module()) :: [String.t()]
+  def argument_fields(message_module) do
+    Code.ensure_loaded(message_module)
+
+    cond do
+      function_exported?(message_module, :__fields__, 0) ->
+        Enum.map(message_module.__fields__(), &to_string/1)
+
+      function_exported?(message_module, :__schema__, 0) ->
+        message_module.__schema__()
+        |> Enum.map(fn {name, {_type, _opts}} -> to_string(name) end)
+
+      true ->
+        []
+    end
+  rescue
+    _ -> []
+  end
 end

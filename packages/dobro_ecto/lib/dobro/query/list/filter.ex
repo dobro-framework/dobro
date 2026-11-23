@@ -327,4 +327,146 @@ defmodule Dobro.Query.List.Filter do
       char -> "\\#{char}"
     end)
   end
+
+  # A query's filters, shared by `Dobro.Query.List` and `Dobro.Query.Facet`.
+
+  @doc """
+  Casts each filter's value to its field's type (`spec.types`, else the
+  column's). A value that does not cast matches nothing.
+  """
+  def cast_filter_values(%{filters: filters} = params, spec) when is_list(filters) do
+    casted = Enum.map(filters, &cast_filter_value(&1, spec))
+    {:ok, %{params | filters: casted}}
+  end
+
+  def cast_filter_values(params, _spec), do: {:ok, params}
+
+  # Always succeeds: invalid ops/fields pass through; bad values become unmatchable.
+  defp cast_filter_value(filter, spec) do
+    field = field_key(filter)
+
+    with {:ok, op} <- filter_op(filter),
+         {:ok, source} <- Map.fetch(spec.fields, field),
+         type = Map.get(spec.types, field) || ecto_type(spec, source),
+         {:ok, value} <- cast_value(type, op, filter_value(filter)) do
+      put_filter_value(filter, value)
+    else
+      :error ->
+        filter
+
+      {:error, :invalid_op} ->
+        filter
+
+      {:error, :invalid_filter_value} ->
+        # e.g. Equals "abc" on an :id column — match nothing rather than fail the query
+        put_filter_value(filter, unmatchable())
+    end
+  end
+
+  defp ecto_type(%Spec{schema: schema}, {:column, _binding, column}) do
+    schema.__schema__(:type, column)
+  end
+
+  defp ecto_type(%Spec{joins: joins}, {:join, join_name, column}) do
+    case Enum.find(joins, &(&1.name == join_name)) do
+      %{schema: schema} -> schema.__schema__(:type, column)
+      nil -> nil
+    end
+  end
+
+  defp ecto_type(_spec, {:expr, _}), do: nil
+  defp ecto_type(_spec, {:join_expr, _, _}), do: nil
+
+  defp put_filter_value(%{} = filter, value) when is_map_key(filter, :value),
+    do: %{filter | value: value}
+
+  defp put_filter_value(%{} = filter, value) when is_map_key(filter, "value"),
+    do: Map.put(filter, "value", value)
+
+  defp put_filter_value(filter, value), do: Map.put(filter, :value, value)
+
+  @doc "Applies the filters, joined by `filter_logic` (`and` by default)."
+  def apply_filters(queryable, spec, %{filters: filters} = params) when is_list(filters) do
+    case filter_logic(params) do
+      :or -> apply_or_filters(queryable, spec, filters)
+      :and -> Enum.reduce(filters, queryable, &apply_filter(&2, spec, &1))
+    end
+  end
+
+  def apply_filters(queryable, _, _), do: queryable
+
+  defp filter_logic(params) do
+    params
+    |> Map.get(:filter_logic, Map.get(params, "filter_logic", "and"))
+    |> normalize_filter_logic()
+  end
+
+  defp normalize_filter_logic(logic) when logic in [:or, :OR, "or", "OR", "Or"], do: :or
+  defp normalize_filter_logic(logic) when logic in [:and, :AND, "and", "AND", "And"], do: :and
+  defp normalize_filter_logic(_), do: :and
+
+  defp apply_or_filters(queryable, spec, filters) do
+    dynamics =
+      filters
+      |> Enum.map(&filter_dynamic(spec, &1))
+      |> Enum.reject(&is_nil/1)
+
+    case dynamics do
+      [] ->
+        queryable
+
+      [only] ->
+        where(queryable, ^only)
+
+      [first | rest] ->
+        combined = Enum.reduce(rest, first, fn dynamic, acc -> dynamic(^acc or ^dynamic) end)
+        where(queryable, ^combined)
+    end
+  end
+
+  defp filter_dynamic(spec, filter) do
+    field = field_key(filter)
+
+    with {:ok, op} <- filter_op(filter),
+         {:ok, source} <- Map.fetch(spec.fields, field) do
+      dynamic_condition(source, op, filter_value(filter))
+    else
+      _ -> nil
+    end
+  end
+
+  defp apply_filter(queryable, spec, filter) do
+    field = field_key(filter)
+
+    with {:ok, op} <- filter_op(filter),
+         {:ok, source} <- Map.fetch(spec.fields, field) do
+      apply(queryable, source, op, filter_value(filter))
+    else
+      _ -> queryable
+    end
+  end
+
+  @doc "The spec field a filter names: an existing atom, else the string as given."
+  def field_key(filter), do: filter |> field_name() |> normalize_field_name()
+
+  @doc false
+  def normalize_field_name(field) when is_atom(field), do: field
+
+  def normalize_field_name(field) when is_binary(field) do
+    field
+    |> Macro.underscore()
+    |> String.to_existing_atom()
+  rescue
+    ArgumentError -> field
+  end
+
+  defp field_name(%{field: field}), do: field
+  defp field_name(%{"field" => field}), do: field
+
+  defp filter_op(%{op: op}), do: parse_op(op)
+  defp filter_op(%{"op" => op}), do: parse_op(op)
+  defp filter_op(_), do: {:error, :invalid_op}
+
+  defp filter_value(%{value: value}), do: value
+  defp filter_value(%{"value" => value}), do: value
 end

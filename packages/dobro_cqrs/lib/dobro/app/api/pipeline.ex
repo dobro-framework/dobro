@@ -6,7 +6,6 @@ defmodule Dobro.App.Api.Pipeline do
 
   - `:before_run` — mutate-style hooks on `PipelineContext` (via `Dobro.Pipeline.run_hooks/2`)
   - `:run` — wrap-style onion middleware (`call/3` + `next.()`) around the route `run`
-  - `:after_run` — mutate-style hooks after the onion (currently unused; reserved)
   """
 
   alias Dobro.App.ExecutionContext
@@ -27,7 +26,6 @@ defmodule Dobro.App.Api.Pipeline do
       field(:resource, String.t() | nil, default: nil)
       field(:middleware, list() | nil, default: [])
       field(:before_run, list(), default: [])
-      field(:after_run, list(), default: [])
       field(:args, any() | nil, default: nil)
       field(:surfaces, list(), default: [])
       field(:run, any() | nil, default: nil)
@@ -47,11 +45,7 @@ defmodule Dobro.App.Api.Pipeline do
       when is_list(middleware) and is_function(run) do
     pipeline_context = run_before_hooks(pipeline_context)
 
-    result = run_onion(pipeline_context, execution_context)
-
-    _ = run_after_hooks(pipeline_context, result)
-
-    result
+    run_onion(pipeline_context, execution_context)
   end
 
   def execute(pipeline_context, execution_context) do
@@ -68,15 +62,6 @@ defmodule Dobro.App.Api.Pipeline do
   end
 
   defp run_before_hooks(pipeline_context), do: pipeline_context
-
-  # after_run reserved — mutate-style hooks would need a result-carrying state.
-  # Keep the phase call site; no-op until callers supply after_run hooks.
-  defp run_after_hooks(%PipelineContext{after_run: hooks}, result)
-       when is_list(hooks) and hooks != [] do
-    result
-  end
-
-  defp run_after_hooks(_pipeline_context, result), do: result
 
   defp context_hook(fun) when is_function(fun, 1) do
     fn %Pipeline{state: %PipelineContext{} = ctx} = pipeline ->

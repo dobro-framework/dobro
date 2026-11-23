@@ -5,8 +5,6 @@ defmodule Dobro.App.CommandHandler do
   alias Dobro.App.Command.Strategy
   alias Dobro.App.ExecutionContext
   alias Dobro.Infra.Data.WriteRepo.UnitOfWork
-  # alias Phoenix.PubSub
-  # @callback execute(term()) :: {:ok, term()} | {:error, term()}
   @callback execute(term(), ExecutionContext.t()) :: {:ok, term()} | {:error, term()}
 
   defmodule State do
