@@ -72,17 +72,30 @@ defmodule Dobro.App.QueryHandler.Pipeline do
     pipeline.state.workspace[key]
   end
 
-  @doc "Invokes a read-repo function and stores the result on the pipeline."
+  @doc """
+  Invokes a read-repo function and stores the result on the pipeline.
+
+  The read is narrowed to the request's selection (the GraphQL fields asked
+  for). A handler that computes its result from the row, rather than returning
+  it, passes `selection: :all` to read every declared field and preload.
+  """
   def call(%Pipeline{} = pipeline, repo_fn, default_repo, opts \\ []) do
     as = Keyword.get(opts, :as)
     repo = Keyword.get(opts, :repo, default_repo)
+    all? = Keyword.get(opts, :selection) == :all
 
     bind(pipeline, fn pipeline ->
-      repo_args = build_repo_args(pipeline, repo, repo_fn)
+      read_pipeline = if all?, do: without_selection(pipeline), else: pipeline
+      repo_args = build_repo_args(read_pipeline, repo, repo_fn)
 
       do_call(pipeline, repo_fn, as, repo, repo_args)
     end)
   end
+
+  defp without_selection(%Pipeline{config: %{execution_context: %ExecutionContext{}}} = pipeline),
+    do: put_in(pipeline.config.execution_context.selection, nil)
+
+  defp without_selection(pipeline), do: pipeline
 
   defp build_repo_args(
          %Pipeline{config: %{execution_context: execution_context} = config} = pipeline,

@@ -16,6 +16,8 @@ Do not add command or query scope modes; there is no `scope` macro. Tenancy is `
 
 Every repo declares `tenant_strategy:`: `:tenant_id`, `:schema`, or `:none` for a global table.
 
+A query handler's `call` reads only what the request selected (its GraphQL fields), preloads included. A handler that computes its result from the row, rather than returning it, passes `selection: :all`, or the fields it needs may not be read.
+
 ## Authorization
 
 Every route and subscription declares `policy:` or `policies:`. A subscription's topic carries the subscriber's tenant (`Dobro.App.Api.authorize_subscription/4`), so publishers build topics with `Dobro.App.Api.publish_topics/5`, never by hand.
