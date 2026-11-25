@@ -18,6 +18,24 @@ defmodule Dobro.App.Selection do
     field(:meta_fields, MapSet.t(), default: MapSet.new())
   end
 
+  @doc """
+  A selection of `fields`: field names, and `{association, fields}` for what
+  to read of an association, e.g. `[:id, :name, tenant: [:id, :name]]`.
+
+  For a caller narrowing a read it makes itself (see
+  `Dobro.App.ExecutionContext.selecting/2`); GraphQL builds its own.
+  """
+  @spec new([atom() | {atom(), list()}]) :: t()
+  def new(fields) when is_list(fields) do
+    Enum.reduce(fields, %__MODULE__{}, fn
+      {association, nested}, acc when is_atom(association) and is_list(nested) ->
+        %{acc | associations: Map.put(acc.associations, association, new(nested))}
+
+      field, acc when is_atom(field) ->
+        %{acc | fields: MapSet.put(acc.fields, field)}
+    end)
+  end
+
   @doc "True when a GraphQL list selection requested total_count or total_pages."
   @spec total_count_selected?(t() | nil) :: boolean()
   def total_count_selected?(nil), do: true

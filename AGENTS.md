@@ -18,6 +18,8 @@ Every repo declares `tenant_strategy:`: `:tenant_id`, `:schema`, or `:none` for 
 
 A query handler's `call` reads only what the request selected (its GraphQL fields), preloads included. A handler that computes its result from the row, rather than returning it, passes `selection: :all`, or the fields it needs may not be read.
 
+A selection is part of the request, not the context. A route takes the selection off the context it is called with and puts it on its query (`query.__meta__`, read with `Dobro.App.Query.selection/1`); the context its handler gets has none. So a handler that passes its context on (to another context's API) never narrows that call, and does not clear the selection itself. A command drops it, keeping it only for its `returning:` query. A caller that wants an inner read narrowed says so: `ExecutionContext.selecting(context, [:kind, :name])`, selecting every field it then uses. Narrow only reads that are heavy unless narrowed (lists, preloads); a one-row lookup reads whole. A handler that builds its own read context takes the selection from its query, not its context.
+
 ## Authorization
 
 Every route and subscription declares `policy:`: one action, or a list of which any passes (`policy: [:read, :manage]`). A subscription's topic carries the subscriber's tenant (`Dobro.App.Api.authorize_subscription/4`), so publishers build topics with `Dobro.App.Api.publish_topics/5`, never by hand.

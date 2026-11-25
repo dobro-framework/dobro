@@ -21,14 +21,22 @@ defmodule Dobro.App.QueryHandler.Pipeline do
     Pipeline.new(state: state, input: query, config: %{})
   end
 
-  @doc "Initialises a query-handler pipeline with execution context."
+  @doc """
+  Initialises a query-handler pipeline with execution context.
+
+  The read is narrowed to the query's selection (what its route was asked
+  for), or to one set on the context by a direct caller. The context the
+  pipeline keeps has none, so a handler passing it on does not narrow the
+  routes it calls.
+  """
   def pipeline(%_{} = query, %ExecutionContext{} = execution_context) do
     state = %State{}
+    selection = Dobro.App.Query.selection(query) || execution_context.selection
 
     Pipeline.new(
       state: state,
       input: query,
-      config: %{execution_context: execution_context}
+      config: %{execution_context: %{execution_context | selection: nil}, selection: selection}
     )
     |> setup_scope()
   end
@@ -92,13 +100,13 @@ defmodule Dobro.App.QueryHandler.Pipeline do
     end)
   end
 
-  defp without_selection(%Pipeline{config: %{execution_context: %ExecutionContext{}}} = pipeline),
-    do: put_in(pipeline.config.execution_context.selection, nil)
+  defp without_selection(%Pipeline{config: %{selection: _}} = pipeline),
+    do: put_in(pipeline.config.selection, nil)
 
   defp without_selection(pipeline), do: pipeline
 
   defp build_repo_args(
-         %Pipeline{config: %{execution_context: execution_context} = config} = pipeline,
+         %Pipeline{config: %{execution_context: _} = config} = pipeline,
          repo,
          repo_fn
        ) do
@@ -110,14 +118,14 @@ defmodule Dobro.App.QueryHandler.Pipeline do
       :tenant ->
         [
           query_dto(pipeline),
-          repo_context!(execution_context, config)
+          repo_context!(config)
         ]
 
       :none ->
         args = [query_dto(pipeline)]
 
-        if function_exported?(repo, repo_fn, 2) and selection_context?(execution_context) do
-          args ++ [repo_context(execution_context, config)]
+        if function_exported?(repo, repo_fn, 2) and selected?(config) do
+          args ++ [repo_context(config)]
         else
           args
         end
@@ -169,27 +177,19 @@ defmodule Dobro.App.QueryHandler.Pipeline do
     |> DTO.to_dto()
   end
 
-  defp repo_context!(%ExecutionContext{} = execution_context, config) do
-    ReadRepo.Context.new(
-      tenant: scope_tenant!(config),
-      selection: execution_context.selection
-    )
+  defp repo_context!(config) do
+    ReadRepo.Context.new(tenant: scope_tenant!(config), selection: Map.get(config, :selection))
   end
 
-  defp repo_context(%ExecutionContext{} = execution_context, config) do
-    ReadRepo.Context.new(
-      tenant: scope_tenant(config),
-      selection: execution_context.selection
-    )
+  defp repo_context(config) do
+    ReadRepo.Context.new(tenant: scope_tenant(config), selection: Map.get(config, :selection))
   end
 
   defp scope_tenant(%{tenant: tenant}), do: tenant
   defp scope_tenant(_), do: nil
 
-  defp selection_context?(%ExecutionContext{selection: selection}) when not is_nil(selection),
-    do: true
-
-  defp selection_context?(_), do: false
+  defp selected?(%{selection: selection}) when not is_nil(selection), do: true
+  defp selected?(_config), do: false
 
   defp maybe_validate_scope!(%{tenant: tenant}, repo) when not is_nil(tenant) do
     ScopePolicy.validate_context!(tenant, repo)

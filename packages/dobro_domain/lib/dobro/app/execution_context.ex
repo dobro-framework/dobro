@@ -33,6 +33,22 @@ defmodule Dobro.App.ExecutionContext do
     new([auth_context: AuthContext.new(actor: SystemActor.new()), tenant: tenant] ++ attrs)
   end
 
+  @doc """
+  `context` for a call that reads only `fields` (see `Dobro.App.Selection.new/1`):
+  the next route called with it narrows its read to them, as it would to a
+  GraphQL request's fields.
+
+  A route reads whole results when called from inside another, so narrowing
+  is the caller's choice, for reads that are heavy unless narrowed (a list, a
+  record with preloads). The caller must select every field it then uses:
+
+      list_items_api().get_list_item(%{id: id}, ExecutionContext.selecting(context, [:kind, :name]))
+  """
+  @spec selecting(t(), [atom() | {atom(), list()}]) :: t()
+  def selecting(%__MODULE__{} = context, fields) when is_list(fields) do
+    %{context | selection: Selection.new(fields)}
+  end
+
   @doc "The id of the context's tenant, or nil when it acts globally."
   def tenant_id(%__MODULE__{tenant: %TenantContext{id: id}}), do: id
   def tenant_id(_context), do: nil

@@ -70,4 +70,17 @@ defmodule Dobro.App.SelectionTest do
     assert MapSet.member?(selection.fields, :kind)
     refute Map.has_key?(selection.associations, :kind)
   end
+
+  test "new/1 reads fields and associations' fields" do
+    selection = Selection.new([:id, :name, tenant: [:id, :identifier]])
+
+    assert MapSet.equal?(selection.fields, MapSet.new([:id, :name]))
+    assert MapSet.equal?(selection.associations.tenant.fields, MapSet.new([:id, :identifier]))
+  end
+
+  test "selecting/2 sets the selection the next route is called with" do
+    context = Dobro.App.ExecutionContext.selecting(%Dobro.App.ExecutionContext{}, [:kind, :name])
+
+    assert MapSet.equal?(context.selection.fields, MapSet.new([:kind, :name]))
+  end
 end

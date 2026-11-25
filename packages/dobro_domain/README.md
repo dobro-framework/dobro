@@ -632,7 +632,7 @@ MyApp.OfficeCommands.Handler.execute(command, context)
 |-------|---------|
 | `:auth_context` | Authenticated user and permissions |
 | `:tenant` | Resolved tenant for multi-tenant operations |
-| `:selection` | Which fields the client requested (GraphQL) |
+| `:selection` | Which fields to read, for the next route called (GraphQL's, or `selecting/2`'s) |
 
 ### Scope
 
@@ -648,6 +648,23 @@ request's.
 ### Selection
 
 `Dobro.App.Selection` represents which scalar fields and associations a client requested. GraphQL generates selections automatically; read repos in `dobro_ecto` consume them to avoid over-fetching.
+
+A selection is part of the request, not the context. The route called with it takes it off the context and puts it on its query (`query.__meta__`; `Dobro.App.Query.selection/1` reads it), so the context the route's handler gets has none. A route that handler calls with its context reads whole results, and a command keeps the selection only for its `returning:` query. So an inner call is never narrowed to the outer request's fields:
+
+```elixir
+# documentsConfirmAttachment { result { id } } selects [:id] for the command.
+# Its handler's call to ListItems still reads the item's kind and name.
+list_items_api().get_list_item(%{id: type_id}, context)
+```
+
+A caller narrows an inner read itself with `ExecutionContext.selecting/2` (built by `Selection.new/1`: field names, and `{association, fields}`):
+
+```elixir
+context = Dobro.App.ExecutionContext.selecting(context, [:id, :name, tenant: [:id]])
+list_items_api().list_list_items(%{kind: :attachment_type}, context)
+```
+
+It selects every field it then uses; anything else comes back nil. Narrow reads that are heavy unless narrowed (lists, records with preloads or enrichments); a one-row lookup is cheapest left whole.
 
 ---
 

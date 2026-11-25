@@ -83,6 +83,8 @@ defmodule Dobro.App.Api do
       |> result_to_map()
       |> Map.merge(result_to_map(extract_result(result)))
 
+    # `returning:` answers the command's own request: its context carries the
+    # command's result selection, which the returning route takes.
     case apply(module, returning, [returning_input, context]) do
       {:ok, returning_result} -> {:ok, %{result | result: returning_result}}
       {:error, error} -> {:error, error}
@@ -96,6 +98,18 @@ defmodule Dobro.App.Api do
   def handle_result(_, :query, result, _, _, _) do
     {:ok, result}
   end
+
+  @doc false
+  def take_selection(%ExecutionContext{selection: selection} = context),
+    do: {selection, %{context | selection: nil}}
+
+  def take_selection(context), do: {nil, context}
+
+  @doc false
+  def give_selection(%ExecutionContext{} = context, selection),
+    do: %{context | selection: selection}
+
+  def give_selection(context, _selection), do: context
 
   def cast_route_result(:query, result, _returning, result_mod) do
     ResultCaster.cast(result, result_mod)
@@ -297,9 +311,13 @@ defmodule Dobro.App.Api do
     run =
       quote do
         args = var!(args)
-        context = var!(context)
+        # The selection on the context is this route's: it moves onto the
+        # query, so the handler's context (which it may pass to other routes)
+        # carries none. A command keeps it only for its `returning:` query.
+        {selection, context} = Dobro.App.Api.take_selection(var!(context))
 
         with {:ok, query_or_cmd} <- unquote(query_or_cmd_mod).new(args),
+             query_or_cmd = Dobro.App.Query.put_selection(query_or_cmd, selection),
              {:ok, query_or_cmd_result} <-
                execute_waiting(unquote(wait_for), query_or_cmd, fn ->
                  unquote(handler_mod).execute(query_or_cmd, context)
@@ -309,7 +327,7 @@ defmodule Dobro.App.Api do
                  __MODULE__,
                  unquote(type),
                  query_or_cmd_result,
-                 context,
+                 Dobro.App.Api.give_selection(context, selection),
                  unquote(returning),
                  args
                ),

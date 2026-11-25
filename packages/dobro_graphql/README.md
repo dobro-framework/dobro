@@ -124,6 +124,8 @@ GraphQL query
   → Read repo (applies selection to query)
 ```
 
+The selection is for the route the resolver calls: the route moves it onto its query, so the context its handler gets has none, and a route that handler calls in turn (another context's API) reads whole results; see `Dobro.App.Selection` in `dobro_domain`. A mutation's `result { … }` selection goes to its `returning:` query.
+
 ## Error payloads
 
 Mutations use [absinthe_error_payload](https://hexdocs.pm/absinthe_error_payload) for consistent error shapes:

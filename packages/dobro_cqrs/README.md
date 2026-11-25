@@ -341,7 +341,7 @@ For `handle QueryModule, :repo_function`, the handler:
 5. Calls `CategoryReadRepo.adapter().repo_function(dto, context)` (or `/1` for global repos)
 6. Returns `{:ok, result}` or `{:error, errors}`
 
-When an `ExecutionContext` with field selection is present (from GraphQL), it is passed as `ReadRepo.Context` so infrastructure queries can limit selected columns.
+When an `ExecutionContext` with field selection is present (from GraphQL), it is passed as `ReadRepo.Context` so infrastructure queries can limit selected columns. The selection is the query's, not the context's: on entry a route (`Dobro.App.Api`) moves the context's selection onto its query (`Dobro.App.Query.selection/1`), and the pipeline keeps the context it hands on without one. So a handler calling another API with its context does not narrow that call; to narrow it, pass `ExecutionContext.selecting(context, fields)`. A command keeps the selection only for its `returning:` query.
 
 ### Custom handler logic
 

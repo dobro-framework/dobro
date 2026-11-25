@@ -135,7 +135,9 @@ defmodule Dobro.Schema do
 
       unquote(body)
 
-      defstruct @fields
+      # Keys a using module keeps on the struct but not in its schema (a
+      # query's `__meta__`): not cast, validated or listed in `__fields__`.
+      defstruct @fields ++ (Module.get_attribute(__MODULE__, :dobro_struct_extras) || [])
 
       @before_compile {unquote(__MODULE__), :__before_compile__}
     end
