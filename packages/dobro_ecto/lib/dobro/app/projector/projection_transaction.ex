@@ -45,13 +45,14 @@ defmodule Dobro.App.Projector.ProjectionTransaction do
   end
 
   @doc false
-  def normalize_project_result(results) when is_list(results) do
-    if Keyword.keyword?(results) do
-      {:error, {:unexpected_projection_result, results}}
-    else
-      merge_project_results(results)
-    end
-  end
+  # A list of `{:ok, _}` results is itself a keyword list, so a bare
+  # `[after_commit: fun]` is told apart by its keys, not by its shape.
+  def normalize_project_result([{key, _} | _] = results)
+      when is_atom(key) and key not in [:ok, :error],
+      do: {:error, {:unexpected_projection_result, results}}
+
+  def normalize_project_result(results) when is_list(results),
+    do: merge_project_results(results)
 
   def normalize_project_result(result), do: normalize_one(result)
 

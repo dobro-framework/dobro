@@ -29,6 +29,17 @@ defmodule Dobro.App.Projector.ProjectionTransactionTest do
              ])
   end
 
+  test "a list of only after_commit results is not mistaken for a keyword list" do
+    a = fn -> :a end
+    b = fn -> :b end
+
+    assert {:ok, [^a, ^b]} =
+             ProjectionTransaction.normalize_project_result([
+               {:ok, after_commit: a},
+               {:ok, after_commit: b}
+             ])
+  end
+
   test "a list stops at the first error" do
     assert {:error, :boom} =
              ProjectionTransaction.normalize_project_result([
