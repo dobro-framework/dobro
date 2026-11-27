@@ -158,7 +158,7 @@ defmodule Dobro.App.Api do
     args_mod = Macro.expand(Keyword.fetch!(opts, :args), env)
     result_mod = Macro.expand(Keyword.fetch!(opts, :result), env)
     {topic_mod, topic_fun} = expand_topic!(Keyword.fetch!(opts, :topic), env)
-    surfaces = surfaces_for(opts, env)
+    surfaces = surfaces_for(opts, name)
 
     quote do
       unquote(__MODULE__).__subscription__(
@@ -285,7 +285,7 @@ defmodule Dobro.App.Api do
     end
 
     description = Keyword.get(opts, :description)
-    effective_surfaces = surfaces_for(opts, env)
+    surfaces_expr = surfaces_for(opts, name)
     explicit_result = expand_result(Keyword.get(opts, :result), __CALLER__)
 
     {type, query_or_cmd_mod} =
@@ -304,7 +304,7 @@ defmodule Dobro.App.Api do
         returning: returning,
         result: result_ast,
         description: description,
-        surfaces: effective_surfaces
+        surfaces: quote(do: @dobro_route_surfaces)
       ]
       |> Enum.reject(fn {_key, value} -> is_nil(value) end)
 
@@ -345,6 +345,7 @@ defmodule Dobro.App.Api do
                             unquote(policy_opts),
                             unquote(name)
                           )
+      @dobro_route_surfaces unquote(surfaces_expr)
 
       unquote(
         case type do
@@ -385,7 +386,7 @@ defmodule Dobro.App.Api do
             policy: @dobro_route_policy,
             resource: Dobro.App.Api.Policy.namespace(@context),
             middleware: middleware,
-            surfaces: unquote(effective_surfaces),
+            surfaces: @dobro_route_surfaces,
             args: args,
             run: fn -> unquote(run) end
           }),
@@ -396,12 +397,41 @@ defmodule Dobro.App.Api do
   end
 
   # A route or subscription that lists `surfaces:` is on exactly those (none
-  # for `[]`); one that does not is on its API's.
-  defp surfaces_for(opts, env) do
+  # for `[]`); one that does not is on its API's. Like `policy:`, the value is
+  # evaluated with the module body, so a module attribute works, and it is
+  # checked there: anything but atoms raises rather than putting the route on
+  # no surface without a word.
+  defp surfaces_for(opts, name) do
     case Keyword.fetch(opts, :surfaces) do
-      {:ok, surfaces} -> List.wrap(surfaces)
-      :error -> Module.get_attribute(env.module, :api_surfaces) || []
+      {:ok, surfaces} ->
+        quote do
+          Dobro.App.Api.surfaces!(unquote(surfaces), __MODULE__, unquote(name))
+        end
+
+      :error ->
+        quote do: @api_surfaces || []
     end
+  end
+
+  @doc false
+  # A route's surfaces as a list of atoms, or an error naming the route.
+  def surfaces!(surface, module, name) when is_atom(surface) and not is_nil(surface),
+    do: surfaces!([surface], module, name)
+
+  def surfaces!(surfaces, module, name) when is_list(surfaces) do
+    if Enum.all?(surfaces, &(is_atom(&1) and not is_nil(&1))) do
+      surfaces
+    else
+      raise_surfaces!(surfaces, module, name)
+    end
+  end
+
+  def surfaces!(other, module, name), do: raise_surfaces!(other, module, name)
+
+  defp raise_surfaces!(value, module, name) do
+    raise ArgumentError,
+          "#{inspect(module)}.#{name}: surfaces: must be a list of atoms (or a module " <>
+            "attribute holding one), got #{inspect(value)}"
   end
 
   defp expand_result(nil, _env), do: nil
