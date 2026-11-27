@@ -11,6 +11,14 @@ defmodule Dobro.Infra.Data.WriteRepo do
   - `:tenant_id` — stamp `tenant_id` onto the changeset from write context
   - `:schema` — set Ecto repo `prefix` from write context
 
+  `on_delete:` chooses what a delete event (`…Deleted`) does to the row:
+  `:hard_delete` (default), `:event_only`, a built-in soft delete
+  (`{DeleteStrategy.SoftDelete.DateTime, field: :deleted_at}`, `SoftDelete.Boolean`,
+  `SoftDelete.Status`), or a custom strategy module. With a built-in soft
+  delete the row stays, but it no longer loads (`get`, `get_by`, `first`, `all`
+  return `not_found` or leave it out), as after a hard delete. A custom
+  strategy does its own filtering.
+
   Prefer declarative `mappings:` for domain ↔ schema translation; use `mapper:`
   only when you need custom mapping logic that mappings cannot express.
 

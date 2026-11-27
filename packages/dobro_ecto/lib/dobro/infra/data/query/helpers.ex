@@ -471,4 +471,16 @@ defmodule Dobro.Infra.Data.Query.Helpers do
   rescue
     ArgumentError -> field
   end
+
+  @doc """
+  What a query without its own `query fn` starts from: the repo's `schema()`
+  (which leaves out soft-deleted rows when the repo sets `soft_delete:`) when
+  the query reads the repo's schema, else the query's own schema.
+  """
+  def base_queryable(repo_module, %{schema: schema}) do
+    if function_exported?(repo_module, :__schema_module__, 0) and
+         repo_module.__schema_module__() == schema,
+       do: repo_module.schema(),
+       else: schema
+  end
 end

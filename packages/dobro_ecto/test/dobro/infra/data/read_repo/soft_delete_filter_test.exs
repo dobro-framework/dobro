@@ -51,4 +51,27 @@ defmodule Dobro.Infra.Data.ReadRepo.SoftDeleteFilterTest do
     assert %Ecto.Query{} = boolean_query
     assert %Ecto.Query{} = status_query
   end
+
+  test "a null flag or status is not deleted" do
+    boolean =
+      SoftDeleteFilter.exclude_deleted(TemplateSchema, boolean_field: :deleted, value: true)
+
+    status =
+      SoftDeleteFilter.exclude_deleted(TemplateSchema, status_field: :status, value: "Deleted")
+
+    assert inspect(boolean) =~ "is_nil(t0.deleted)"
+    assert inspect(status) =~ "is_nil(t0.status)"
+  end
+
+  test "knows the built-in soft deletes" do
+    assert SoftDeleteFilter.soft_delete?({DateTime, field: :deleted_at})
+    assert SoftDeleteFilter.soft_delete?({Boolean, field: :deleted})
+    assert SoftDeleteFilter.soft_delete?({Status, field: :status, value: "Deleted"})
+
+    refute SoftDeleteFilter.soft_delete?(
+             {Dobro.Infra.Data.WriteRepo.DeleteStrategy.HardDelete, []}
+           )
+
+    refute SoftDeleteFilter.soft_delete?({MyApp.CustomDelete, []})
+  end
 end

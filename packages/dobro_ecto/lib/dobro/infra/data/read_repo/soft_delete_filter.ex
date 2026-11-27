@@ -24,13 +24,29 @@ defmodule Dobro.Infra.Data.ReadRepo.SoftDeleteFilter do
     from(q in queryable, where: is_nil(field(q, ^field)))
   end
 
+  # A null flag or status is not deleted (SQL's `NULL != value` is not true).
   def exclude_deleted(queryable, boolean_field: field, value: value) do
-    from(q in queryable, where: field(q, ^field) != ^value)
+    from(q in queryable, where: is_nil(field(q, ^field)) or field(q, ^field) != ^value)
   end
 
   def exclude_deleted(queryable, status_field: field, value: value) do
-    from(q in queryable, where: field(q, ^field) != ^value)
+    from(q in queryable, where: is_nil(field(q, ^field)) or field(q, ^field) != ^value)
   end
+
+  @doc """
+  True when `strategy` (a resolved `{module, opts}` delete strategy) is one of
+  the built-in soft deletes this filter can exclude.
+  """
+  @spec soft_delete?(term()) :: boolean()
+  def soft_delete?({module, _opts}),
+    do:
+      module in [
+        DeleteStrategy.SoftDelete.DateTime,
+        DeleteStrategy.SoftDelete.Boolean,
+        DeleteStrategy.SoftDelete.Status
+      ]
+
+  def soft_delete?(_), do: false
 
   defp strategy_filter(DeleteStrategy.SoftDelete.DateTime, opts),
     do: [field: Keyword.fetch!(opts, :field)]

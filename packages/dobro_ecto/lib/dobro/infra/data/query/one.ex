@@ -41,17 +41,13 @@ defmodule Dobro.Infra.Data.Query.One do
   defp build_queryable(%Spec{query: {mod, fun, 2}}, _repo_module, args, context),
     do: apply(mod, fun, [args, context])
 
-  defp build_queryable(
-         %Spec{schema: schema, root_binding: binding},
-         _repo_module,
-         _args,
-         _context
-       )
+  defp build_queryable(%Spec{root_binding: binding} = spec, repo_module, _args, _context)
        when not is_nil(binding) do
-    from(s in schema, as: ^binding)
+    from(s in Helpers.base_queryable(repo_module, spec), as: ^binding)
   end
 
-  defp build_queryable(%Spec{schema: schema}, _repo_module, _args, _context), do: schema
+  defp build_queryable(%Spec{} = spec, repo_module, _args, _context),
+    do: Helpers.base_queryable(repo_module, spec)
 
   # A composite key (`id_field: [:a, :b]`) looks the record up by every field.
   defp lookup_key(args, id_fields) when is_list(id_fields),

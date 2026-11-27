@@ -22,7 +22,7 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
     quote do
       unquote(mapper_setup_ast)
 
-      unquote(tenant_functions(tenant_strategy_module))
+      unquote(tenant_functions(tenant_strategy_module, {strategy_module, strategy_opts}))
       unquote(mapping_functions(opts))
       unquote(preload_functions(preloads))
       unquote(persistence_functions(opts))
@@ -45,7 +45,11 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
   defp strategy_module_for(strategy),
     do: raise("Invalid tenant strategy: #{inspect(strategy)}")
 
-  defp tenant_functions(strategy_module) do
+  defp tenant_functions(strategy_module, delete_strategy) do
+    soft_delete =
+      if Dobro.Infra.Data.ReadRepo.SoftDeleteFilter.soft_delete?(delete_strategy),
+        do: delete_strategy
+
     quote do
       @doc "Tenant persistence strategy module (mirrors ReadRepo.strategy/0)."
       def strategy, do: unquote(strategy_module)
@@ -54,12 +58,32 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
         unquote(strategy_module).repo_opts(context)
       end
 
+      # The tenant's rows, without soft-deleted ones: a deleted aggregate does
+      # not load, as after a hard delete.
       defp scoped(queryable, %Context{} = context) do
-        unquote(strategy_module).scope(queryable, context)
+        unquote(scoped_body(strategy_module, soft_delete))
       end
 
       defp apply_tenant_to_changeset(changeset, %Context{} = context) do
         unquote(strategy_module).apply_to_changeset(changeset, context)
+      end
+    end
+  end
+
+  defp scoped_body(strategy_module, nil) do
+    quote do
+      unquote(strategy_module).scope(queryable, context)
+    end
+  end
+
+  defp scoped_body(strategy_module, soft_delete) do
+    quote do
+      with {:ok, queryable} <- unquote(strategy_module).scope(queryable, context) do
+        {:ok,
+         Dobro.Infra.Data.ReadRepo.SoftDeleteFilter.exclude_deleted(
+           queryable,
+           unquote(Macro.escape(soft_delete))
+         )}
       end
     end
   end

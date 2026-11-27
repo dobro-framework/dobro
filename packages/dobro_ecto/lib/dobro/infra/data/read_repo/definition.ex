@@ -59,25 +59,30 @@ defmodule Dobro.Infra.Data.ReadRepo.Definition do
     quote do
       def strategy, do: unquote(strategy_module)
 
+      # The rows queries start from: the schema, without soft-deleted rows when
+      # `soft_delete:` is set. Strategies and errors use the schema module.
       def schema, do: unquote(schema_body)
 
+      @doc false
+      def __schema_module__, do: unquote(schema_module)
+
       def fetch(queryable, id, opts \\ []) do
-        strategy().get(queryable, schema(), id, opts)
-        |> wrap_result(schema())
+        strategy().get(queryable, unquote(schema_module), id, opts)
+        |> wrap_result(unquote(schema_module))
       end
 
       def get_by(queryable, clauses, opts \\ []) do
-        strategy().get_by(queryable, schema(), clauses, opts)
-        |> wrap_result(schema())
+        strategy().get_by(queryable, unquote(schema_module), clauses, opts)
+        |> wrap_result(unquote(schema_module))
       end
 
       def exists?(queryable, opts \\ []) do
-        strategy().exists?(queryable, schema(), opts)
+        strategy().exists?(queryable, unquote(schema_module), opts)
       end
 
       def one(queryable, opts \\ []) do
-        strategy().one(queryable, schema(), opts)
-        |> wrap_result(schema())
+        strategy().one(queryable, unquote(schema_module), opts)
+        |> wrap_result(unquote(schema_module))
       end
     end
   end
@@ -85,15 +90,15 @@ defmodule Dobro.Infra.Data.ReadRepo.Definition do
   defp query_functions do
     quote do
       def all(queryable, opts \\ []) do
-        strategy().all(queryable, schema(), opts)
+        strategy().all(queryable, __schema_module__(), opts)
       end
 
       def aggregate(queryable, aggregate, opts \\ []) do
-        strategy().aggregate(queryable, schema(), aggregate, opts)
+        strategy().aggregate(queryable, __schema_module__(), aggregate, opts)
       end
 
       def maybe_apply_tenant(queryable, tenant_id, opts \\ []) do
-        opts = ReadRepo.tenant_query_opts(schema(), opts)
+        opts = ReadRepo.tenant_query_opts(__schema_module__(), opts)
         Tenant.maybe_apply_tenant(queryable, tenant_id, opts)
       end
 

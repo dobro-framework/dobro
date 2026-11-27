@@ -16,13 +16,13 @@ defmodule Dobro.Infra.Data.Query.FacetRunner do
     )
   end
 
-  defp build_queryable(_repo_module, spec, args, context) do
+  defp build_queryable(repo_module, spec, args, context) do
     case spec.query do
       {mod, fun, 2} ->
         apply(mod, fun, [args, context])
 
       nil ->
-        from(s in spec.schema, as: ^spec.root_binding)
+        from(s in Helpers.base_queryable(repo_module, spec), as: ^spec.root_binding)
     end
   end
 end

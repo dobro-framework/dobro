@@ -304,7 +304,7 @@ defmodule Dobro.Runtime.AggregateActor do
                commit_opts
              ) do
           {:ok, unit_of_work, events} ->
-            state = %{state | unit_of_work: unit_of_work} |> schedule_ttl(:active)
+            state = after_commit(state, unit_of_work, events)
             {{:ok, %{value: unit_of_work.aggregate, events: events}}, state}
 
           {:error, %Error{reason: :concurrent_modification} = error} ->
@@ -316,6 +316,18 @@ defmodule Dobro.Runtime.AggregateActor do
 
       {:error, error} ->
         {{:error, error}, state}
+    end
+  end
+
+  # A deleted aggregate is gone for every later command: hard-deleted, its row
+  # is gone (and an update would insert it again); soft-deleted, its row no
+  # longer loads. The actor answers `not_found` until it stops.
+  defp after_commit(state, unit_of_work, events) do
+    if Dobro.Infra.Data.WriteRepo.Operation.delete_event?(events) do
+      %{state | unit_of_work: nil, load_error: Error.new(:not_found)}
+      |> schedule_ttl(:failed)
+    else
+      %{state | unit_of_work: unit_of_work} |> schedule_ttl(:active)
     end
   end
 
