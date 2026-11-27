@@ -10,9 +10,8 @@ defmodule Dobro.Domain.Entity.Helpers do
   import Dobro.State
 
   @doc "Initialises an entity pipeline from raw input."
-  def transition(entity_module, input) do
+  def transition(entity_module, input, state \\ %State{}) do
     config = %{schema_module: entity_module}
-    state = %State{}
 
     Pipeline.new(state: state, input: input, config: config)
   end
@@ -46,12 +45,18 @@ defmodule Dobro.Domain.Entity.Helpers do
     end
   end
 
-  @doc "Casts input into an entity, returning `{:ok, struct}` or `{:error, errors}`."
+  @doc """
+  Casts input into an entity, returning `{:ok, struct}` or `{:error, errors}`.
+
+  It starts from the fields' defaults, as a contract does, so validations and
+  invariants see every field: one the input leaves out is its default (or nil).
+  """
   def new(entity_module, %{} = input) do
     identity_field = entity_module.__identity_field__()
+    defaults = %State{value: Map.from_struct(struct(entity_module))}
 
     # Identity is immutable for assign/2, but may be set once on create via hydrate.
-    transition(entity_module, input)
+    transition(entity_module, input, defaults)
     |> assign_all()
     |> hydrate([identity_field])
     |> then(&cast(entity_module, &1))

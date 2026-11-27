@@ -16,9 +16,8 @@ defmodule Dobro.Domain.ValueObject.Helpers do
   String keys are accepted (e.g. a value object read back from a `jsonb`
   column) and matched to the value object's fields.
   """
-  def transition(value_object_module, input) do
+  def transition(value_object_module, input, state \\ %State{}) do
     config = %{schema_module: value_object_module}
-    state = %State{}
 
     Pipeline.new(state: state, input: Input.normalize(input), config: config)
   end
@@ -58,9 +57,16 @@ defmodule Dobro.Domain.ValueObject.Helpers do
     end
   end
 
-  @doc "Casts input into a value object, returning `{:ok, struct}` or `{:error, errors}`."
+  @doc """
+  Casts input into a value object, returning `{:ok, struct}` or `{:error, errors}`.
+
+  It starts from the fields' defaults, as a contract does, so validations and
+  invariants see every field: one the input leaves out is its default (or nil).
+  """
   def new(value_object_module, %{} = input) do
-    transition(value_object_module, input)
+    defaults = %State{value: Map.from_struct(struct(value_object_module))}
+
+    transition(value_object_module, input, defaults)
     |> assign_all()
     |> then(&cast(value_object_module, &1))
   end

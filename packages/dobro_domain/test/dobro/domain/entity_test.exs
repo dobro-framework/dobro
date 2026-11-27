@@ -40,6 +40,26 @@ defmodule Dobro.Domain.EntityTest do
     assert {:error, _} = OrderLine.new(%{id: 1, product_id: 10, quantity: 0})
   end
 
+  defmodule Parcel do
+    use Dobro.Domain.Entity
+
+    schema do
+      field :weight, :integer
+      field :signed_for, :boolean, default: true
+    end
+
+    definvariant weighed_when_signed_for(%{signed_for: true, weight: nil}),
+      do: {:error, :weight_required}
+
+    definvariant weighed_when_signed_for(_), do: :ok
+  end
+
+  test "new/1 invariants see a field the input leaves out as its default or nil" do
+    assert {:error, errors} = Parcel.new(%{id: 1})
+    assert :weight_required in Enum.map(List.wrap(errors), & &1.reason)
+    assert {:ok, %Parcel{id: 1, signed_for: true}} = Parcel.new(%{id: 1, weight: 2})
+  end
+
   test "load/1 hydrates without validation" do
     assert {:ok, line} = OrderLine.load(%{id: 1, product_id: 10, quantity: 0})
     assert line.quantity == 0
