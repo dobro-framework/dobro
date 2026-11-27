@@ -17,4 +17,11 @@ defmodule Dobro.App.DataTransferTest do
              description: "Call"
            }
   end
+
+  test "keeps Decimal amounts intact, in a list of nested maps too" do
+    amount = Decimal.new("1000.50")
+
+    assert DTO.to_dto(amount) == amount
+    assert DTO.to_dto(%{fees: [%{amount: amount}]}) == %{fees: [%{amount: amount}]}
+  end
 end

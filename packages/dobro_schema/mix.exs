@@ -25,6 +25,7 @@ defmodule DobroSchema.MixProject do
   defp deps do
     [
       {:jason, "~> 1.2"},
+      {:decimal, "~> 2.0 or ~> 3.0"},
       {:ex_phone_number, "~> 0.4.8", optional: true},
       # Optional: richer datetime string formats. Not required for ISO8601.
       # Keeping it optional avoids Timex/gettext/idna conflicts with Phoenix 1.8+.

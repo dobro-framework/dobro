@@ -32,6 +32,12 @@ defmodule Dobro.App.DataTransfer do
     def to_dto(%Date{} = value), do: value
   end
 
+  defimpl DTO, for: Decimal do
+    # Keep amounts exact: the Any impl would flatten them into
+    # %{coef:, exp:, sign:}, which Types.Decimal.new/1 rejects as nil.
+    def to_dto(%Decimal{} = value), do: value
+  end
+
   defimpl DTO, for: Time do
     def to_dto(%Time{} = value), do: value
   end

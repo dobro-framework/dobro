@@ -9,6 +9,7 @@ defmodule Dobro.Schema.Types do
     string: Types.String,
     integer: Types.Integer,
     float: Types.Float,
+    decimal: Types.Decimal,
     date: Types.Date,
     datetime: Types.DateTime,
     map: Types.Map,
@@ -139,6 +140,33 @@ defmodule Dobro.Schema.Types do
         {value, _} -> value
       end
     end
+
+    @impl true
+    def validate(_value, _validator), do: :ok
+  end
+
+  defmodule Decimal do
+    @moduledoc """
+    Decimal type, for exact amounts such as money: a `Decimal`, from a
+    `Decimal`, a number, or a numeric string (as JSON and GraphQL send it).
+    """
+
+    @behaviour Dobro.Schema.Type
+
+    @impl true
+    def new(nil), do: nil
+    def new(%Elixir.Decimal{} = value), do: value
+    def new(value) when is_integer(value), do: Elixir.Decimal.new(value)
+    def new(value) when is_float(value), do: Elixir.Decimal.from_float(value)
+
+    def new(value) when is_binary(value) do
+      case Elixir.Decimal.parse(Elixir.String.trim(value)) do
+        {decimal, ""} -> decimal
+        _ -> nil
+      end
+    end
+
+    def new(_), do: nil
 
     @impl true
     def validate(_value, _validator), do: :ok
