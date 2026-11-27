@@ -158,10 +158,10 @@ defmodule Dobro.State do
     end
   end
 
-  def apply_field_value(%{} = pipeline, value, field, _type, opts)
+  def apply_field_value(%{} = pipeline, value, field, type, opts)
       when is_nil(value) or (is_binary(value) and value == "") or
              (is_list(value) and value == []) do
-    if Keyword.get(opts, :required, false) do
+    if Keyword.get(opts, :required, false) and not memberless?(pipeline, type) do
       error = Error.new(:required, path: field, description: "#{field} is required")
       add_error(pipeline, error)
     else
@@ -238,8 +238,23 @@ defmodule Dobro.State do
     parent = parent_for_one_of_by(pipeline)
 
     case OneOfInput.unwrap(OneOfInput.new(variants), value) do
-      {:ok, {_name, variant_value}} ->
-        cast_one_of_by_member(pipeline, variant_value, field, one_of_by, parent, opts)
+      {:ok, {name, variant_value}} ->
+        keyed_type = Keyword.fetch!(variants, name)
+
+        if controller_given?(one_of_by, parent) do
+          cast_keyed_one_of_by_member(
+            pipeline,
+            keyed_type,
+            variant_value,
+            field,
+            one_of_by,
+            parent,
+            opts
+          )
+        else
+          # No sibling controller: the envelope's key names the member.
+          cast_field_value(pipeline, keyed_type, variant_value, field, opts)
+        end
 
       {:error, :one_of_exclusive} ->
         add_error(
@@ -255,6 +270,66 @@ defmodule Dobro.State do
     end
   end
 
+  defp controller_given?(%OneOfBy{controller_field: controller}, parent) do
+    not is_nil(Map.get(parent, controller) || Map.get(parent, Atom.to_string(controller)))
+  end
+
+  # A keyed envelope with a sibling controller: the key must name the member the
+  # controller resolves to.
+  defp cast_keyed_one_of_by_member(pipeline, keyed_type, value, field, one_of_by, parent, opts) do
+    case OneOfBy.resolve_member(one_of_by, parent) do
+      {:ok, ^keyed_type} ->
+        cast_field_value(pipeline, keyed_type, value, field, opts)
+
+      {:ok, :none} ->
+        add_error(
+          pipeline,
+          Error.new(:one_of_unexpected,
+            path: field,
+            description: "#{field} must be empty for this #{one_of_by.controller_field}"
+          )
+        )
+
+      {:ok, _other} ->
+        add_error(
+          pipeline,
+          Error.new(:one_of_mismatch,
+            path: field,
+            description: "#{field} does not match #{one_of_by.controller_field}"
+          )
+        )
+
+      {:error, _} ->
+        add_error(
+          pipeline,
+          Error.new(:could_not_assign,
+            path: field,
+            description: "#{field} could not resolve member from #{one_of_by.controller_field}"
+          )
+        )
+    end
+  end
+
+  # A OneOfBy whose controller resolves to `:none` has no member, so null
+  # satisfies `required: true`.
+  defp memberless?(pipeline, type) do
+    case one_of_by_for(type) do
+      nil ->
+        false
+
+      one_of_by ->
+        OneOfBy.resolve_member(one_of_by, parent_for_one_of_by(pipeline)) == {:ok, :none}
+    end
+  end
+
+  defp one_of_by_for(%OneOfBy{} = one_of_by), do: one_of_by
+
+  defp one_of_by_for(type) when is_atom(type) and not is_nil(type) do
+    if OneOfBy.one_of_by?(type), do: type.__one_of_by__()
+  end
+
+  defp one_of_by_for(_type), do: nil
+
   # Prefer already-cast state values; keep input for not-yet-assigned (nil) siblings
   # so controller fields declared before this OneOfBy still resolve during assign_all.
   defp parent_for_one_of_by(pipeline) do
@@ -266,6 +341,19 @@ defmodule Dobro.State do
 
   defp cast_one_of_by_member(pipeline, value, field, one_of_by, parent, opts) do
     case OneOfBy.resolve_member(one_of_by, parent) do
+      {:ok, :none} ->
+        if OneOfBy.empty_value?(value) do
+          put_in(pipeline.state.value, Map.put(pipeline.state.value, field, nil))
+        else
+          add_error(
+            pipeline,
+            Error.new(:one_of_unexpected,
+              path: field,
+              description: "#{field} must be empty for this #{one_of_by.controller_field}"
+            )
+          )
+        end
+
       {:ok, of_type} ->
         cast_field_value(pipeline, of_type, value, field, opts)
 
@@ -398,10 +486,10 @@ defmodule Dobro.State do
     end
   end
 
-  defp validate_field_value(%{} = pipeline, value, field, _type, opts)
+  defp validate_field_value(%{} = pipeline, value, field, type, opts)
        when is_nil(value) or (is_binary(value) and value == "") or
               (is_list(value) and value == []) do
-    if Keyword.get(opts, :required, false) do
+    if Keyword.get(opts, :required, false) and not memberless?(pipeline, type) do
       error = Error.new(:required, path: field, description: "#{field} is required")
       add_error(pipeline, error)
     else

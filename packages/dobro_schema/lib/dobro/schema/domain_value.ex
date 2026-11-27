@@ -56,9 +56,13 @@ defmodule Dobro.Schema.DomainValue do
   end
 
   def value_for(value, %OneOfBy{} = one_of_by, parent) do
-    with {:ok, of_type} <- OneOfBy.resolve_member(one_of_by, parent || %{}) do
-      of_type.load(value)
-    else
+    case OneOfBy.resolve_member(one_of_by, parent || %{}) do
+      {:ok, :none} ->
+        if OneOfBy.empty_value?(value), do: {:ok, nil}, else: {:error, :one_of_unexpected}
+
+      {:ok, of_type} ->
+        of_type.load(value)
+
       {:error, _} ->
         IO.warn("Could not hydrate #{inspect(value)} via OneOfBy")
         {:error, :could_not_hydrate}
@@ -124,11 +128,12 @@ defmodule Dobro.Schema.DomainValue do
     end
   end
 
+  # Persisted values are trusted: a member-less (`:none`) controller value loads
+  # as nil whatever was stored (e.g. `{}` in a shared JSON column).
   def load(value, %OneOfBy{} = one_of_by, parent) do
-    with {:ok, of_type} <- OneOfBy.resolve_member(one_of_by, parent || %{}),
-         {:ok, loaded} <- load(value, of_type, parent) do
-      {:ok, loaded}
-    else
+    case OneOfBy.resolve_member(one_of_by, parent || %{}) do
+      {:ok, :none} -> {:ok, nil}
+      {:ok, of_type} -> load(value, of_type, parent)
       {:error, _} = err -> err
     end
   end

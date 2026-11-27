@@ -18,6 +18,14 @@ defmodule Dobro.Schema.OneOfBy do
   The module body must define `resolve/1`. Transports may still encode the
   payload as an exclusive-key map (e.g. GraphQL `@oneOf`); that encoding is
   mechanical — membership is decided by the controller field.
+
+  `resolve/1` returns one of:
+
+    * a member module — the value is cast as that member;
+    * `:none` — a known controller value with no member: the value must be
+      null (an empty map counts as null), and a `required: true` field is
+      satisfied by null;
+    * `nil` — an unknown controller value, which is an error.
   """
 
   alias Dobro.Schema.OneOf
@@ -27,7 +35,7 @@ defmodule Dobro.Schema.OneOfBy do
   @type t :: %__MODULE__{
           of_types: [module()],
           controller_field: atom(),
-          resolve_fn: (term() -> module() | nil)
+          resolve_fn: (term() -> module() | :none | nil)
         }
 
   def new(of_types, controller_field, resolve_fn)
@@ -89,7 +97,8 @@ defmodule Dobro.Schema.OneOfBy do
 
         @doc """
         Returns the member module for a controller value, or from a member struct
-        (e.g. GraphQL union `resolve_type`). Returns `nil` when unknown.
+        (e.g. GraphQL union `resolve_type`). Returns `nil` when unknown or when
+        the controller value has no member (`:none`).
         """
         def resolve_type(%mod{}) when mod in @dobro_one_of_by_types, do: mod
 
@@ -150,22 +159,33 @@ defmodule Dobro.Schema.OneOfBy do
 
   @doc """
   Resolves the member module from a parent map using the controller field.
+
+  Returns `{:ok, :none}` when the controller value is known but has no member.
   """
   def resolve_member(%__MODULE__{} = one_of_by, parent) when is_map(parent) do
     controller =
       Map.get(parent, one_of_by.controller_field) ||
         Map.get(parent, Atom.to_string(one_of_by.controller_field))
 
-    type = one_of_by.resolve_fn.(controller)
+    case one_of_by.resolve_fn.(controller) do
+      :none ->
+        {:ok, :none}
 
-    if Enum.member?(one_of_by.of_types, type) do
-      {:ok, type}
-    else
-      {:error, :could_not_resolve}
+      type ->
+        if Enum.member?(one_of_by.of_types, type) do
+          {:ok, type}
+        else
+          {:error, :could_not_resolve}
+        end
     end
   end
 
   def resolve_member(module, parent) when is_atom(module) and is_map(parent) do
     resolve_member(module.__one_of_by__(), parent)
   end
+
+  @doc "True when a value carries nothing for a member-less (`:none`) controller value."
+  def empty_value?(nil), do: true
+  def empty_value?(value) when is_map(value) and map_size(value) == 0, do: true
+  def empty_value?(_value), do: false
 end
