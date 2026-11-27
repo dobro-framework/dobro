@@ -48,6 +48,31 @@ defmodule Dobro.Infra.Data.Query.HelpersTest do
     assert :address in Helpers.needed_fields(spec, selection, nil)
   end
 
+  test "a preload selects a column the selection tracks as a nested contract" do
+    # e.g. a jsonb OneOfBy (`details { ... on CoffinDetails { notes } }`): the
+    # selection holds it as an association, but the row holds it in a column.
+    preload_spec = %{
+      name: :tenant,
+      schema: Dobro.Ecto.Test.Schemas.TenantSchema,
+      fields: [:id, :name],
+      preloads: []
+    }
+
+    selection = %Selection{
+      fields: MapSet.new([:id]),
+      associations: %{
+        tenant: %Selection{
+          fields: MapSet.new([:id]),
+          associations: %{name: %Selection{fields: MapSet.new()}}
+        }
+      }
+    }
+
+    query = Helpers.assoc_preload_query(preload_spec, selection)
+
+    assert inspect(query) =~ "select: [:id, :name]"
+  end
+
   test "needed_fields/3 loads all declared fields when selection includes computed fields" do
     spec = %Spec{
       module: __MODULE__,

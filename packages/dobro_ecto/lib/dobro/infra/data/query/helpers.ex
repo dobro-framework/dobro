@@ -375,8 +375,12 @@ defmodule Dobro.Infra.Data.Query.Helpers do
 
     fields =
       case Map.get(selection.associations, name) do
-        %Selection{fields: assoc_fields} when map_size(assoc_fields) > 0 ->
-          MapSet.to_list(assoc_fields)
+        %Selection{fields: assoc_fields, associations: nested} when map_size(assoc_fields) > 0 ->
+          # As for the root (`selection_fields/2`): a nested contract the row
+          # holds in its own column (e.g. a jsonb OneOfBy) is tracked as an
+          # association in the selection, but is still one of the row's fields.
+          embedded = nested |> Map.keys() |> Enum.filter(&(&1 in default_fields))
+          Enum.uniq(MapSet.to_list(assoc_fields) ++ embedded)
 
         _ ->
           default_fields

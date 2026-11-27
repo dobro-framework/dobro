@@ -49,7 +49,8 @@ defmodule Dobro.Infra.Data.Query.Definition do
     `false` / `nil` to skip defining a repo function.
   - `:binding` — override root Ecto binding (default: inferred from schema, e.g. `CategorySchema` → `:category`)
   - `:schema` — override schema when not set on `use ReadRepo`
-  - `:id_field` — for `:one` queries, the args key used to look up the record (default: `:id`)
+  - `:id_field` — for `:one` queries, the args key used to look up the record (default: `:id`),
+    or a list of keys for a composite key (e.g. `[:subject_type, :subject_id]`)
   - `:owners` — with a tenant-id strategy, who can own the rows: `[:tenant, :global]` (default) or
     `[:tenant]`. A lookup inside a tenant reads that tenant's rows and, with `:global`, global ones.
     A list or facet returns the owners the request asks for in `query.owner` (`:tenant` is the

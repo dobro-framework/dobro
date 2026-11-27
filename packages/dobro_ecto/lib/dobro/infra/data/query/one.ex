@@ -7,7 +7,7 @@ defmodule Dobro.Infra.Data.Query.One do
 
   def run(repo_module, %Spec{} = spec, args, context) do
     selection = Helpers.selection(context)
-    id = Map.fetch!(args, spec.id_field)
+    id = lookup_key(args, spec.id_field)
     strategy_opts = StrategyOpts.build(repo_module, context, spec)
     mappings = repo_mappings(repo_module)
 
@@ -53,13 +53,23 @@ defmodule Dobro.Infra.Data.Query.One do
 
   defp build_queryable(%Spec{schema: schema}, _repo_module, _args, _context), do: schema
 
-  defp apply_id_filter(queryable, spec, id) when is_atom(queryable) do
-    from(row in queryable, where: field(row, ^spec.id_field) == ^id)
+  # A composite key (`id_field: [:a, :b]`) looks the record up by every field.
+  defp lookup_key(args, id_fields) when is_list(id_fields),
+    do: Enum.map(id_fields, &{&1, Map.fetch!(args, &1)})
+
+  defp lookup_key(args, id_field), do: [{id_field, Map.fetch!(args, id_field)}]
+
+  defp apply_id_filter(queryable, spec, key) do
+    Enum.reduce(key, queryable, fn {id_field, id}, query ->
+      filter_by(query, spec, id_field, id)
+    end)
   end
 
-  defp apply_id_filter(%Ecto.Query{} = queryable, spec, id) do
-    id_field = spec.id_field
+  defp filter_by(queryable, _spec, id_field, id) when is_atom(queryable) do
+    from(row in queryable, where: field(row, ^id_field) == ^id)
+  end
 
+  defp filter_by(%Ecto.Query{} = queryable, spec, id_field, id) do
     case spec.root_binding do
       binding when is_atom(binding) ->
         from([{^binding, row}] in queryable, where: field(row, ^id_field) == ^id)

@@ -87,7 +87,7 @@ defmodule Dobro.Infra.Data.Query.Spec do
           repo: module(),
           type: :one | :list | :exists | :facet,
           schema: module(),
-          id_field: atom() | nil,
+          id_field: atom() | [atom()] | nil,
           root_binding: atom() | nil,
           query: {module(), atom(), 2} | nil,
           fields: %{atom() => field_source()},
