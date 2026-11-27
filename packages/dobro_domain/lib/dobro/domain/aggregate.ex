@@ -273,6 +273,9 @@ defmodule Dobro.Domain.Aggregate do
       Pass an event module to map the contract input conventionally, optionally with a
       post-transform `(aggregate, attrs) -> attrs` to merge extra payload fields.
 
+      `if:` takes `changed?(...)`, a list of conditions (all must hold), or a
+      function `(pipeline -> boolean)` for a condition fields cannot express.
+
       Alternatively pass a builder function:
 
         * `(aggregate, input) -> {:ok, event}` — conventional 2-arity builder

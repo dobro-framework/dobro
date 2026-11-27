@@ -211,6 +211,42 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
     defapply(UpdateEvents.WidgetDetailsUpdated, [:name, :colour])
   end
 
+  defmodule ConditionWidget do
+    use Dobro.Domain.Aggregate
+    import Dobro.State
+
+    state do
+      field(:name, :string, required: true)
+      field(:colour, :string)
+    end
+
+    defcontract Update do
+      field(:name, :string)
+      field(:colour, :string)
+    end
+
+    def update(%__MODULE__{} = widget, %Update{} = input) do
+      widget
+      |> pipeline(input)
+      |> add_event(UpdateEvents.WidgetDetailsUpdated,
+        if: fn pipeline -> String.upcase(pipeline.input.name) != pipeline.state.value.name end
+      )
+      |> apply_changes()
+    end
+
+    defapply(UpdateEvents.WidgetDetailsUpdated, [:name, :colour])
+  end
+
+  test "a function condition decides from the pipeline" do
+    widget = %ConditionWidget{id: 1, name: "ALPHA", colour: "red", version: 1}
+
+    {:ok, same} = ConditionWidget.Update.new(%{name: "alpha", colour: "red"})
+    assert {:ok, %{events: []}} = ConditionWidget.update(widget, same)
+
+    {:ok, other} = ConditionWidget.Update.new(%{name: "Beta", colour: "red"})
+    assert {:ok, %{events: [_]}} = ConditionWidget.update(widget, other)
+  end
+
   test "changed?/0 emits when any field the input carries differs" do
     widget = %AnyChangeWidget{id: 1, name: "Alpha", colour: "red", version: 1}
 

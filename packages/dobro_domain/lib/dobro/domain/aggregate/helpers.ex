@@ -226,6 +226,12 @@ defmodule Dobro.Domain.Aggregate.Helpers do
       Map.get(pipeline.state.value, field) != Map.get(pipeline.input, field)
   end
 
+  # A condition the fields cannot express (e.g. a list's order), given the
+  # pipeline (state and input).
+  defp exec_event?(pipeline, condition) when is_function(condition, 1) do
+    condition.(pipeline) == true
+  end
+
   defp exec_event?(_pipeline, _), do: true
 
   defp input_fields(%{__struct__: _} = input), do: input |> Map.from_struct() |> Map.keys()
