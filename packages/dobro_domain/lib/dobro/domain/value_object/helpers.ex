@@ -35,7 +35,7 @@ defmodule Dobro.Domain.ValueObject.Helpers do
     |> hydrate_all()
     |> case do
       %{errors: []} = pipeline ->
-        {:ok, struct(value_object_module, pipeline.state.value)}
+        {:ok, Dobro.Schema.loaded_struct(value_object_module, pipeline.state.value)}
 
       %{errors: errors} ->
         {:error, errors}

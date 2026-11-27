@@ -137,7 +137,8 @@ defmodule Dobro.Schema do
 
       # Keys a using module keeps on the struct but not in its schema (a
       # query's `__meta__`): not cast, validated or listed in `__fields__`.
-      defstruct @fields ++ (Module.get_attribute(__MODULE__, :dobro_struct_extras) || [])
+      defstruct Dobro.Schema.__struct_fields__(@fields, @schema) ++
+                  (Module.get_attribute(__MODULE__, :dobro_struct_extras) || [])
 
       @before_compile {unquote(__MODULE__), :__before_compile__}
     end
@@ -208,6 +209,27 @@ defmodule Dobro.Schema do
   def __field__(name, type, opts, %Macro.Env{module: module}) do
     Module.put_attribute(module, :schema, {name, {type, opts}})
     Module.put_attribute(module, :fields, name)
+  end
+
+  @doc """
+  A struct of `module` holding exactly `values`: every other field is nil,
+  not its `default:`. Loading uses it, as stored values are trusted.
+  """
+  def loaded_struct(module, values) do
+    blank = Map.new(module.__fields__(), &{&1, nil})
+    struct(module, Map.merge(blank, values))
+  end
+
+  @doc false
+  # The struct's keys, each with its field's `default:` (nil without one), so
+  # a new value starts from its declared defaults.
+  def __struct_fields__(fields, schema) do
+    Enum.map(fields, fn name ->
+      case List.keyfind(schema, name, 0) do
+        {^name, {_type, opts}} -> {name, Keyword.get(opts, :default)}
+        nil -> name
+      end
+    end)
   end
 
   @doc false

@@ -29,7 +29,7 @@ defmodule Dobro.Domain.Entity.Helpers do
     |> hydrate_all()
     |> case do
       %{errors: []} = pipeline ->
-        {:ok, struct(entity_module, pipeline.state.value)}
+        {:ok, Dobro.Schema.loaded_struct(entity_module, pipeline.state.value)}
 
       %{errors: errors} ->
         {:error, errors}

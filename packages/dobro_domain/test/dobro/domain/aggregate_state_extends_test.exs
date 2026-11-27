@@ -11,6 +11,7 @@ defmodule Dobro.Domain.AggregateStateExtendsTest do
 
     state extends: Fields do
       field :note, :string
+      field :tags, list_of(:string), default: []
     end
   end
 
@@ -50,5 +51,12 @@ defmodule Dobro.Domain.AggregateStateExtendsTest do
     assert :id in fields
     assert :name in fields
     assert ExtendsOnly.__identity_fields__() == [:id]
+  end
+
+  test "a new aggregate starts from its state's defaults" do
+    assert %Sample{enabled: true, tags: []} = %Sample{}
+
+    # A new aggregate's pipeline (from input alone) starts from them.
+    assert %Sample{enabled: true, tags: []} = Sample.pipeline(%{name: "a"}).state.value
   end
 end

@@ -33,6 +33,12 @@ defmodule Dobro.ContractExtendsTest do
     assert :note in Sample.Update.__fields__()
   end
 
+  test "a new contract starts from its fields' defaults" do
+    assert %Sample.Create{count: 0} = %Sample.Create{}
+    assert {:ok, %Sample.Create{name: "a", count: 0}} = Sample.Create.new(%{name: "a"})
+    assert {:ok, %Sample.Create{count: 3}} = Sample.Create.new(%{name: "a", count: 3})
+  end
+
   test "load/1 hydrates without requiring validated input" do
     # Defaults are not applied on load — only present keys are hydrated.
     assert {:ok, %Sample.Create{name: "a", count: nil}} =

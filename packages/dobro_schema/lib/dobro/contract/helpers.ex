@@ -27,7 +27,7 @@ defmodule Dobro.Contract.Helpers do
     |> hydrate_all()
     |> case do
       %{errors: []} = pipeline ->
-        {:ok, struct(contract_module, pipeline.state.value)}
+        {:ok, Dobro.Schema.loaded_struct(contract_module, pipeline.state.value)}
 
       %{errors: errors} ->
         {:error, errors}
