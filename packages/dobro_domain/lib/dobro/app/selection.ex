@@ -8,7 +8,7 @@ defmodule Dobro.App.Selection do
 
   use TypedStruct
 
-  alias Dobro.Schema.{ListOf, NonNull, Types}
+  alias Dobro.Schema.{ListOf, NonNull, OneOfBy, Types}
 
   typedstruct do
     field(:fields, MapSet.t(), default: MapSet.new())
@@ -51,14 +51,43 @@ defmodule Dobro.App.Selection do
     if MapSet.size(fields) > 0, do: fields, else: MapSet.new(all_fields)
   end
 
-  @doc "Builds a selection from a normalized projection map and result contract module."
+  @doc """
+  Builds a selection from a normalized projection map and result contract module.
+
+  A selected OneOfBy brings the field that chooses its member (its
+  controller, e.g. a list item's `kind` for its `attrs`): without it the
+  value cannot be read, whether or not the caller asked for the controller.
+  """
   @spec from_projection(map(), module()) :: t()
   def from_projection(projected, result_module) do
     schema = result_module.__schema__()
-    fields = scalar_fields(projected, schema)
+
+    fields =
+      projected
+      |> scalar_fields(schema)
+      |> MapSet.union(one_of_by_controllers(projected, schema))
+
     associations = association_fields(projected, schema)
     %__MODULE__{fields: fields, associations: associations}
   end
+
+  defp one_of_by_controllers(projected, schema) do
+    for {name, {type, _}} <- schema,
+        Map.get(projected, name) != nil,
+        controller = one_of_by_controller(type),
+        into: MapSet.new(),
+        do: controller
+  end
+
+  defp one_of_by_controller(%OneOfBy{controller_field: controller}), do: controller
+  defp one_of_by_controller(%ListOf{of_type: of_type}), do: one_of_by_controller(of_type)
+  defp one_of_by_controller(%NonNull{of_type: of_type}), do: one_of_by_controller(of_type)
+
+  defp one_of_by_controller(type) when is_atom(type) do
+    if OneOfBy.one_of_by?(type), do: type.__one_of_by__().controller_field
+  end
+
+  defp one_of_by_controller(_), do: nil
 
   defp scalar_fields(projected, schema) do
     selected =

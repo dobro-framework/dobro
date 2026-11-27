@@ -71,6 +71,61 @@ defmodule Dobro.App.SelectionTest do
     refute Map.has_key?(selection.associations, :kind)
   end
 
+  defmodule CreateParams do
+    use Dobro.Schema
+
+    schema do
+      field(:resource, :string)
+    end
+  end
+
+  defmodule NotifyParams do
+    use Dobro.Schema
+
+    schema do
+      field(:recipient, :string)
+    end
+  end
+
+  # Params whose member follows the sibling `kind`.
+  defmodule Params do
+    use Dobro.Schema.OneOfBy,
+      types: [CreateParams, NotifyParams],
+      by: :kind,
+      resolve: &__MODULE__.resolve/1
+
+    def resolve(:create_resource), do: CreateParams
+    def resolve(:send_notification), do: NotifyParams
+    def resolve(_), do: nil
+  end
+
+  defmodule Step do
+    use Dobro.Schema
+
+    schema do
+      field(:id, :id)
+      field(:name, :string)
+      field(:kind, Kind.Values)
+      field(:params, Params)
+    end
+  end
+
+  test "a selected OneOfBy brings the field that chooses its member" do
+    projected = %{id: :leaf, params: %{resource: :leaf}}
+
+    selection = Selection.from_projection(projected, Step)
+
+    assert MapSet.member?(selection.fields, :kind)
+    assert MapSet.member?(selection.fields, :id)
+    refute MapSet.member?(selection.fields, :name)
+  end
+
+  test "an unselected OneOfBy does not add its controller" do
+    selection = Selection.from_projection(%{id: :leaf, name: :leaf}, Step)
+
+    assert MapSet.equal?(selection.fields, MapSet.new([:id, :name]))
+  end
+
   test "new/1 reads fields and associations' fields" do
     selection = Selection.new([:id, :name, tenant: [:id, :identifier]])
 
