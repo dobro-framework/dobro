@@ -56,6 +56,6 @@ defmodule Dobro.IntegrationTest do
   test "a handler with no patterns subscribes to every prefix" do
     refute function_exported?(BareHandler, :__integration_patterns__, 0)
 
-    assert Dobro.Runtime.Integration.Supervisor.patterns(BareHandler) == ["sample.#"]
+    assert Dobro.Runtime.Events.patterns(BareHandler) == ["sample.#"]
   end
 end

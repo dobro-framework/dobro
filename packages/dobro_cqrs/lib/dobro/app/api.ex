@@ -86,8 +86,15 @@ defmodule Dobro.App.Api do
     # `returning:` answers the command's own request: its context carries the
     # command's result selection, which the returning route takes.
     case apply(module, returning, [returning_input, context]) do
-      {:ok, returning_result} -> {:ok, %{result | result: returning_result}}
-      {:error, error} -> {:error, error}
+      {:ok, returning_result} ->
+        {:ok, %{result | result: returning_result}}
+
+      # The command is saved but its projection is late (`on_timeout: :pending`):
+      # answer with no result rather than fail a write that happened.
+      {:error, error} ->
+        if Dobro.App.Api.WaitForHelpers.projection_pending?(result),
+          do: {:ok, %{result | result: nil}},
+          else: {:error, error}
     end
   end
 
@@ -488,21 +495,29 @@ defmodule Dobro.App.Api do
 
   defmodule WaitForHelpers do
     @moduledoc """
-    Helper functions for waiting for events
+    Helpers for routes that wait for a projection before they answer.
     """
 
+    require Logger
+
+    @default_timeout 5_000
+
     @doc """
-    Wait for a projection to be updated
-    @param stream_name The stream name to subscribe to
-    @param projection_name The projection name to wait for
-    @return A wait for tuple which matches the projection name and event
+    Waits for `projection_module` to apply the command's events before the
+    route answers, for a response that reads that projection immediately.
+
+    Options:
+
+    - `on_timeout:` — `:pending` (default) answers anyway: the command has
+      committed, so the result gets the notice `:projection_pending` and a
+      `returning:` read that finds nothing yet gives `nil`. `:error` fails the
+      route with `:projection_timeout` instead, for a caller that cannot cope
+      with a missing or stale result. Either way the command is saved.
+    - `timeout:` — how long to wait, in milliseconds (default `5_000`).
     """
-    defmacro wait_for_projection(projection_module) do
+    defmacro wait_for_projection(projection_module, opts \\ []) do
       quote do
-        {
-          :wait_for_projection,
-          unquote(projection_module)
-        }
+        {:wait_for_projection, unquote(projection_module), unquote(opts)}
       end
     end
 
@@ -514,16 +529,19 @@ defmodule Dobro.App.Api do
     """
     def execute_waiting(nil, _input, run), do: run.()
 
-    def execute_waiting({:wait_for_projection, projection_module} = wait_for, input, run) do
+    def execute_waiting({:wait_for_projection, projection_module, opts}, input, run) do
+      {on_timeout, timeout} = wait_options!(opts)
       pubsub = Dobro.Config.pubsub!()
       topic = projection_module.__ack_stream_name__()
 
       case Phoenix.PubSub.subscribe(pubsub, topic) do
         :ok ->
           try do
-            with {:ok, result} <- run.(),
-                 :ok <- maybe_wait_for(wait_for, input, result) do
-              {:ok, result}
+            with {:ok, result} <- run.() do
+              case wait(projection_module, input, result, timeout) do
+                :ok -> {:ok, result}
+                :timeout -> timed_out(on_timeout, projection_module, timeout, result)
+              end
             end
           after
             Phoenix.PubSub.unsubscribe(pubsub, topic)
@@ -535,6 +553,29 @@ defmodule Dobro.App.Api do
       end
     end
 
+    @doc "Whether a route's projection wait timed out (`on_timeout: :pending`)."
+    def projection_pending?(%{notices: notices}) when is_list(notices),
+      do: :projection_pending in notices
+
+    def projection_pending?(_result), do: false
+
+    defp wait_options!(opts) do
+      on_timeout = Keyword.get(opts, :on_timeout, :pending)
+      timeout = Keyword.get(opts, :timeout, @default_timeout)
+
+      unless on_timeout in [:pending, :error] do
+        raise ArgumentError,
+              "wait_for_projection on_timeout: must be :pending or :error, got: #{inspect(on_timeout)}"
+      end
+
+      unless is_integer(timeout) and timeout > 0 do
+        raise ArgumentError,
+              "wait_for_projection timeout: must be milliseconds, got: #{inspect(timeout)}"
+      end
+
+      {on_timeout, timeout}
+    end
+
     defp flush_projection_updates(projection_name) do
       receive do
         {:projection_updated, ^projection_name, _causation_id, _version} ->
@@ -544,40 +585,59 @@ defmodule Dobro.App.Api do
       end
     end
 
-    defp maybe_wait_for(
-           {:wait_for_projection, projection_module} = wait_for,
-           input,
-           %{events: events} = result
-         )
-         when is_list(events) and length(events) > 0 do
-      result_version = result.version
-      projection_name = projection_module.__name__()
-      causation_id = input.message_identity.id
-      drain_pollers(projection_module)
+    defp wait(projection_module, input, %{events: events} = result, timeout)
+         when is_list(events) and events != [] do
+      deadline = System.monotonic_time(:millisecond) + timeout
+      runtime(:drain, [projection_module])
+
+      await(
+        projection_module.__name__(),
+        input.message_identity.id,
+        result.version,
+        deadline
+      )
+    end
+
+    defp wait(_projection_module, _input, _result, _timeout), do: :ok
+
+    defp await(projection_name, causation_id, result_version, deadline) do
+      remaining = max(deadline - System.monotonic_time(:millisecond), 0)
 
       receive do
-        {:projection_updated, ^projection_name, ^causation_id, version} ->
-          if version >= result_version do
-            :ok
-          else
-            maybe_wait_for(wait_for, input, result)
-          end
+        {:projection_updated, ^projection_name, ^causation_id, version}
+        when version >= result_version ->
+          :ok
+
+        {:projection_updated, ^projection_name, ^causation_id, _version} ->
+          await(projection_name, causation_id, result_version, deadline)
       after
-        5000 ->
-          {:error, :timeout_waiting_for_projection}
+        remaining -> :timeout
       end
     end
 
-    defp maybe_wait_for(_, _, _), do: :ok
+    defp timed_out(on_timeout, projection_module, timeout, result) do
+      blocker = runtime(:oldest_write_transaction, [])
 
-    # dobro_cqrs does not depend on dobro_runtime, which runs the pollers.
-    defp drain_pollers(projection_module) do
-      poller = Module.concat([Dobro.Runtime, DomainEventPoller])
+      Logger.warning(
+        "#{inspect(projection_module)} did not apply the command within #{timeout}ms; " <>
+          "the command is saved. Oldest open write transaction: #{inspect(blocker)}"
+      )
 
-      if Code.ensure_loaded?(poller) and function_exported?(poller, :drain, 1) do
-        poller.drain(projection_module)
-      else
-        :ok
+      case on_timeout do
+        :pending ->
+          {:ok, Map.update(result, :notices, [:projection_pending], &[:projection_pending | &1])}
+
+        :error ->
+          {:error, :projection_timeout}
+      end
+    end
+
+    # dobro_cqrs does not depend on dobro_runtime, which delivers the events.
+    defp runtime(function, args) do
+      events = Module.concat([Dobro.Runtime, Events])
+
+      if Code.ensure_loaded?(events) and function_exported?(events, function, length(args)) do
+        apply(events, function, args)
       end
     end
   end

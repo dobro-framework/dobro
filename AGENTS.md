@@ -36,9 +36,15 @@ A module-level `surfaces:` list is the default for its routes and subscriptions.
 
 Integration events are a pluggable bus. Subscribers do not know the backing store. Dobro does not depend on Oban. The host application chooses the job runner.
 
+Event delivery goes through four ports, configured per log (`config :dobro_runtime, :domain_events` and `:integration_events`), and every key is required: `outbox`, `transport`, `inbox`, `dead_letters`, `prune_interval`. A new store or transport is a new adapter for one of them, never a special case beside them. `event_delivery_strategy` only says whether a command stages its events (`:outbox` or `:none`); the outbox says where. Stores that keep rows take a `retention`; one pruner per log prunes them.
+
+The Postgres outbox reads in `(xid, position)` order, only from finished transactions. Never read the outboxes by `inserted_at` or by sequence alone: a late commit would be skipped. Cursor moves are compare-and-set, in the handler's transaction. A transport that can deliver an event twice needs an inbox for `:with_work` handlers.
+
+A new handler starts at the end of the outbox (`start: :end`); `start: :retained` replays what is kept. The outbox is a replay window, not a history: a projection that needs full history rebuilds from the aggregates or the event store. `concurrency:` is reserved for sharded delivery, which keeps order only per partition; the core transport supports `1`.
+
 A handler's `emit/3` adds a response signal for the caller (such as a sign-in for the web layer to turn into a cookie). Signals are not domain events: they are not versioned, stored or published, so never use them for a state change.
 
-Domain event streams stay per aggregate. Integration topics stay per bounded context. `wait_for: wait_for_projection(...)` is for a response that reads that projection immediately. It is not how later screens stay up to date.
+Domain event streams stay per aggregate. Integration topics stay per bounded context. `wait_for: wait_for_projection(...)` is for a response that reads that projection immediately. It is not how later screens stay up to date. Its timeout is non-fatal by default (`on_timeout: :pending`): the command is saved, the result carries the notice `:projection_pending`, and a `returning:` read that finds nothing gives `nil`. Use `on_timeout: :error` only for a caller that cannot cope with that; it returns `:projection_timeout`, never a generic failure.
 
 ## Formatting
 

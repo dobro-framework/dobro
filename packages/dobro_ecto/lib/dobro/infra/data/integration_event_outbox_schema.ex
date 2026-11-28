@@ -2,8 +2,11 @@ defmodule Dobro.Infra.Data.IntegrationEventOutboxSchema do
   @moduledoc """
   Public integration events staged in the caller's transaction.
 
-  `position` is the global order. `routing_key` is `{topic}.{event_name}`.
-  `partition_key` is the aggregate id and becomes the broker record key.
+  Readers order by `(xid, position)`: `xid` is the writing transaction's id,
+  set by the column default, so rows from transactions still open are never
+  passed. `routing_key` is `{topic}.{event_name}`. `partition_key` is the
+  subject id and becomes the broker record key; `partition_hash` is generated
+  from it.
   """
 
   use TypedEctoSchema
@@ -23,6 +26,8 @@ defmodule Dobro.Infra.Data.IntegrationEventOutboxSchema do
     field :subject_type, :string
     field :subject_id, :string
     field :occurred_at, :utc_datetime_usec
+    field :xid, :integer, read_after_writes: true
+    field :partition_hash, :integer, read_after_writes: true
 
     timestamps(updated_at: false, type: :utc_datetime_usec)
   end

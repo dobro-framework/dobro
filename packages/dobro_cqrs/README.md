@@ -84,7 +84,7 @@ Command handling is configured through three independent strategies:
 |-----|---------|------|
 | `:execution_strategy` | `:actor_when_identified` | How aggregate functions run (`:inline`, `:actor`, …) |
 | `:persistence_strategy` | `:stateful` | How state and events are stored (`:stateful`, `:event_sourced`) |
-| `:event_delivery_strategy` | `:none` | How events reach subscribers (`:none`, `:pubsub`, `:outbox`) |
+| `:event_delivery_strategy` | `:none` | Whether a command stages its domain events (`:none`, `:outbox`) |
 
 FM production configuration:
 
@@ -92,19 +92,12 @@ FM production configuration:
 config :dobro_cqrs,
   execution_strategy: :actor_when_identified,
   persistence_strategy: :stateful,
-  event_delivery_strategy: :pubsub
-
-config :dobro_runtime,
-  pubsub: MyApp.PubSub,
-  outbox_relay: [
-    enabled: false,
-    batch_size: 100,
-    poll_interval_ms: 1_000,
-    claim_timeout_ms: 300_000,
-    purge_after_ms: nil,
-    purge_interval_ms: 60_000
-  ]
+  event_delivery_strategy: :outbox
 ```
+
+With `:outbox`, the configured domain outbox decides where events are staged
+and how they are delivered: see `config :dobro_runtime, :domain_events` in the
+`dobro_runtime` README.
 
 Per-handler and per-handle overrides are supported — see [Command Strategies RFC](command-strategies.html).
 

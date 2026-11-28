@@ -9,15 +9,21 @@ defmodule Dobro.App.IntegrationEventHandler do
 
   `handle/1` clauses match the integration event map. A catch-all acknowledges
   events the handler does not care about.
+
+  `start:` and `concurrency:` are as for `Dobro.App.EventHandler`: a new
+  handler starts at the end of the outbox unless it sets `start: :retained`.
   """
 
   defmacro __using__(opts \\ []) do
     patterns = patterns_ast(Keyword.get(opts, :patterns))
+    start = Dobro.App.EventHandler.start!(Keyword.get(opts, :start, :end), __CALLER__)
+    concurrency = Keyword.get(opts, :concurrency)
 
     quote do
       use Dobro.Spec.Adapter, port: Dobro.Ports.IntegrationEventHandler
       @before_compile Dobro.App.IntegrationEventHandler
-      def __ack__, do: :with_work
+      def __start__, do: unquote(start)
+      def __concurrency__, do: unquote(concurrency)
       unquote(patterns)
     end
   end
@@ -38,9 +44,20 @@ defmodule Dobro.App.IntegrationEventHandler do
     end
   end
 
-  defmacro __before_compile__(_env) do
+  # A handler may define `__ack__/0` (`:after_success`); otherwise `:with_work`.
+  defmacro __before_compile__(env) do
+    ack =
+      if Module.defines?(env.module, {:__ack__, 0}) do
+        nil
+      else
+        quote do
+          def __ack__, do: :with_work
+        end
+      end
+
     quote do
       def handle(_event), do: :ok
+      unquote(ack)
     end
   end
 end

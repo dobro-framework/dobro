@@ -39,12 +39,10 @@ defmodule Dobro.App.Projector do
   defmacro __using__(opts \\ []) do
     name = Keyword.get(opts, :name, __MODULE__) |> to_string()
     stream_name = Keyword.fetch!(opts, :stream_name)
-    consumer_mode = Keyword.get(opts, :consumer_mode)
+    handler_opts = [stream_name: stream_name] ++ Keyword.take(opts, [:start, :concurrency])
 
     quote do
-      use Dobro.App.EventHandler,
-        stream_name: unquote(stream_name),
-        consumer_mode: unquote(consumer_mode)
+      use Dobro.App.EventHandler, unquote(handler_opts)
 
       import Dobro.App.Projector.ProjectionHelpers
 

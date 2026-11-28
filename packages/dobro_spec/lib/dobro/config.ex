@@ -16,22 +16,28 @@ defmodule Dobro.Config do
         pubsub: MyApp.PubSub,
         actor_lock: {Dobro.Runtime.ActorLock.None, []},
         actor_registry: {Dobro.Runtime.ActorRegistry.Local, []},
-        event_consumer_mode: :singleton,
-        outbox_relay: [
-          enabled: false,
-          batch_size: 100,
-          poll_interval_ms: 1_000,
-          claim_timeout_ms: 300_000,
-          purge_after_ms: nil,
-          purge_interval_ms: 60_000
+        domain_events: [
+          outbox: {:postgres, retention: :timer.hours(24 * 7)},
+          transport: {:postgres, concurrency: 1},
+          inbox: :none,
+          dead_letters: {:postgres, retention: :timer.hours(24 * 90)},
+          prune_interval: :timer.hours(1)
+        ],
+        integration_events: [
+          outbox: {:postgres, retention: :timer.hours(24 * 30)},
+          transport: {:postgres, concurrency: 1},
+          inbox: :none,
+          dead_letters: {:postgres, retention: :timer.hours(24 * 90)},
+          prune_interval: :timer.hours(1)
         ]
 
       config :dobro_cqrs,
         execution_strategy: :actor_when_identified,
         persistence_strategy: :stateful,
-        event_delivery_strategy: :pubsub
+        event_delivery_strategy: :outbox
 
-  When `dobro_runtime` is not used, omit the runtime config.
+  Every key of `domain_events` and `integration_events` is required; see
+  `Dobro.Runtime.Events`. When `dobro_runtime` is not used, omit the runtime config.
   `dobro_cqrs` defaults to synchronous execution and write-only persistence.
   """
 
@@ -53,7 +59,7 @@ defmodule Dobro.Config do
     Application.fetch_env!(:dobro_ecto, :repo)
   end
 
-  @doc "Phoenix PubSub server for domain event delivery."
+  @doc "Phoenix PubSub server (projection acknowledgements and subscriptions)."
   @spec pubsub!() :: module()
   def pubsub! do
     Application.fetch_env!(:dobro_runtime, :pubsub)

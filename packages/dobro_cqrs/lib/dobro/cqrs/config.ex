@@ -8,10 +8,11 @@ defmodule Dobro.Cqrs.Config do
   |-----|---------|-------------|
   | `:execution_strategy` | `:actor_when_identified` | How aggregate functions run |
   | `:persistence_strategy` | `:stateful` | How state and events are stored |
-  | `:event_delivery_strategy` | `:none` | How events reach subscribers |
+  | `:event_delivery_strategy` | `:none` | Whether a command stages its domain events: `:outbox` or `:none` |
 
-  When using `dobro_runtime` for identified aggregates and PubSub or outbox delivery,
-  configure strategy keys and `config :dobro_runtime, pubsub:` (and optionally `outbox_relay:`).
+  `:outbox` (with `dobro_runtime`) stages events in the configured domain
+  outbox, which decides where they go: see `config :dobro_runtime,
+  :domain_events` and `Dobro.Runtime.Events`.
   """
 
   alias Dobro.App.Command.Strategy

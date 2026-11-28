@@ -2,13 +2,14 @@ defmodule Dobro.Integration do
   @moduledoc """
   Publish integration events and inspect the integration catalog.
 
-  `publish/1` inserts an outbox row on the current connection and raises when
-  no transaction is open. Subscribers do not call this module to receive events.
+  `publish/1` stages the event in the configured integration outbox
+  (`config :dobro_runtime, :integration_events, outbox: ...`). The Postgres
+  outbox writes on the current connection and raises when no transaction is
+  open. Subscribers do not call this module to receive events.
   """
 
-  alias Dobro.Infra.Data.IntegrationOutbox
-  alias Dobro.Infra.Repo
   alias Dobro.Ports.EventHandler
+  alias Dobro.Runtime.Outbox
 
   @doc """
   Stages an integration event. Required keys: `:topic`, `:event_name`.
@@ -18,12 +19,8 @@ defmodule Dobro.Integration do
   """
   @spec publish(map()) :: :ok
   def publish(event) when is_map(event) do
-    unless Repo.in_transaction?() do
-      raise "Dobro.Integration.publish/1 must run inside a transaction"
-    end
-
-    case IntegrationOutbox.insert(event) do
-      {:ok, _position} -> :ok
+    case Outbox.stage(:integration, [event], %{}) do
+      :ok -> :ok
       {:error, reason} -> raise "integration publish failed: #{inspect(reason)}"
     end
   end

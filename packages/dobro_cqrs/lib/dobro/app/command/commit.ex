@@ -10,7 +10,7 @@ defmodule Dobro.App.Command.Commit do
   1. **Persist** — `PersistenceStrategy.transactional_persist?/4` (via WriteRepo
      `transactional?/0` for stateful adapters). Remote/HTTP adapters are false.
   2. **Stage** — `EventDeliveryStrategy.transactional_stage?/0`. Outbox is true;
-     PubSub/None are false.
+     None is false.
 
   | Persist DB? | Stage DB? | `after_persist` | Behaviour |
   |-------------|-----------|-----------------|-----------|
@@ -164,8 +164,8 @@ defmodule Dobro.App.Command.Commit do
     end
   end
 
-  # Local DB persist + after_persist (PubSub/None): one transaction for both
-  # writes; stage/deliver stay outside so PubSub does not hold the checkout.
+  # Local DB persist + after_persist (non-transactional stage): one transaction
+  # for both writes; stage/deliver stay outside so delivery does not hold the checkout.
   defp persist_and_after_in_transaction(
          persistence_mod,
          persistence_opts,
@@ -229,7 +229,7 @@ defmodule Dobro.App.Command.Commit do
     end
   end
 
-  # No transactional stage (PubSub/None) and no after_persist: skip Commit-level
+  # No transactional stage (e.g. None) and no after_persist: skip Commit-level
   # transactions so remote HTTP adapters do not pin a pool connection.
   defp persist_and_deliver(
          persistence_mod,

@@ -1,79 +1,70 @@
 defmodule Dobro.Runtime.Command.EventDeliveryStrategy.Outbox do
   @moduledoc """
-  Stages domain events in a transactional outbox for async relay delivery.
+  Stages a command's domain events in the configured domain outbox
+  (`config :dobro_runtime, :domain_events, outbox: ...`), in the command's
+  transaction when the outbox is transactional.
 
-  Storage operations live in `Dobro.Infra.Data.Outbox`. This module implements
-  the delivery strategy and PubSub relay: claim → broadcast → mark processed.
+  Each row carries its stream (the aggregate type) and a partition key (the
+  aggregate instance: `stream/tenant/identity`).
   """
 
   @behaviour Dobro.App.Command.EventDeliveryStrategy
 
-  alias Dobro.App.DomainEventCodec
-  alias Dobro.Infra.Data.Outbox
+  alias Dobro.App.Auth.{GlobalContext, TenantContext}
+  alias Dobro.Runtime.Outbox
 
   @impl true
   def stage([], _context, _opts), do: :ok
 
-  def stage(events, %{aggregate: aggregate}, _opts) do
-    Outbox.insert(stream_name(aggregate), events)
+  def stage(events, %{aggregate: aggregate} = context, _opts) do
+    module = aggregate_module(aggregate)
+
+    Outbox.stage(:domain, events, %{
+      stream_name: module.__stream_name__(),
+      partition_key: partition_key(module, aggregate, Map.get(context, :tenant))
+    })
   end
 
   @impl true
   def deliver(_events, _context, _opts), do: :ok
 
   @impl true
-  def transactional_stage?, do: true
+  def transactional_stage?, do: Outbox.transactional?(:domain)
 
-  @doc """
-  Claims staged outbox rows, publishes to PubSub outside the DB transaction,
-  then marks them processed.
+  defp aggregate_module(%module{}), do: module
+  defp aggregate_module(module) when is_atom(module), do: module
 
-  At-least-once: if the process crashes after publish but before mark, a stale
-  claim timeout allows another relay to republish. Consumers must be idempotent.
+  @doc false
+  def partition_key(module, aggregate, tenant) do
+    Enum.join(
+      [module.__stream_name__(), tenant_part(tenant), identity_part(module, aggregate)],
+      "/"
+    )
+  end
 
-  Called by `Dobro.Runtime.OutboxRelay`.
-  """
-  @spec relay(keyword()) :: {:ok, non_neg_integer()} | {:error, term()}
-  def relay(opts \\ []) do
-    pubsub = Dobro.Config.pubsub!()
-    claim_opts = Keyword.take(opts, [:batch_size, :claim_timeout_ms])
+  defp tenant_part(%GlobalContext{}), do: "global"
+  defp tenant_part(%TenantContext{id: id}) when not is_nil(id), do: "id:#{id}"
 
-    case Outbox.claim(claim_opts) do
-      {:ok, []} ->
-        {:ok, 0}
+  defp tenant_part(%TenantContext{identifier: identifier}) when is_binary(identifier),
+    do: "identifier:#{identifier}"
 
-      {:ok, rows} ->
-        case publish_all(rows, pubsub) do
-          :ok ->
-            case Outbox.mark_processed(rows) do
-              :ok -> {:ok, length(rows)}
-              {:error, _reason} = error -> error
-            end
+  defp tenant_part(_), do: "none"
 
-          {:error, _reason} = error ->
-            _ = Outbox.release(rows)
-            error
-        end
+  defp identity_part(module, %{} = aggregate) when is_struct(aggregate) do
+    fields =
+      if function_exported?(module, :__identity_fields__, 0),
+        do: module.__identity_fields__(),
+        else: [:id]
 
-      {:error, _reason} = error ->
-        error
+    aggregate
+    |> Map.take(fields)
+    |> Enum.sort()
+    |> Enum.map_join(":", fn {key, value} -> "#{key}:#{value}" end)
+    |> case do
+      "" -> "none"
+      identity -> identity
     end
   end
 
-  defp publish_all(rows, pubsub) do
-    Enum.reduce_while(rows, :ok, fn row, :ok ->
-      event = DomainEventCodec.decode(row.event_payload)
-
-      case Phoenix.PubSub.broadcast(pubsub, row.stream_name, {:event, event}) do
-        :ok -> {:cont, :ok}
-        {:error, reason} -> {:halt, {:error, reason}}
-      end
-    end)
-  end
-
-  defp stream_name(%_{} = aggregate), do: stream_name(aggregate.__struct__)
-
-  defp stream_name(aggregate_module) when is_atom(aggregate_module) do
-    aggregate_module.__stream_name__()
-  end
+  defp identity_part(_module, _aggregate), do: "none"
 end

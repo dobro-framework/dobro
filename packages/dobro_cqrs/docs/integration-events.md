@@ -309,12 +309,31 @@ Acceptance: N rows in → N ids in file; cursor moves; re-run is idempotent.
 
 ---
 
-## 6. MSK (PR E — later)
+## 6. Transports (as built)
 
-- Debezium or app relay on `integration_event_outbox` inserts
-- Headers: `event_type`, `tenant`, `producer`, `aggregate_type`, `correlation_id`
-- Set `published_at` only if using app relay (Debezium may skip)
-- Consumers migrate from PG poll → Kafka at leisure
+Delivery goes through the ports in `dobro_runtime` (`Dobro.Runtime.Events`),
+configured per log under `config :dobro_runtime, :integration_events`:
+`outbox`, `transport`, `inbox`, `dead_letters`, `prune_interval`, all required.
+
+- **Postgres (built).** `Outbox.Postgres` reads `integration_event_outbox` in
+  `(xid, position)` order, only from finished transactions, so a late commit is
+  never skipped. `Transport.Postgres` runs one poller per handler and pattern;
+  the cursor moves (compare-and-set) in the handler's transaction, so
+  `:with_work` handlers apply each event once and need no inbox.
+- **Rows are pruned** after `retention` once every subscription with a cursor
+  has read them. New handlers start at the end (`start: :retained` replays
+  what is kept): the outbox is not a history.
+- **Sharded concurrency (later).** `concurrency: n` per subscription, sharded
+  by `partition_hash`, ordered per `partition_key`. Handlers can declare it
+  now; the core transport raises above 1.
+- **MSK / Kafka and SQS (later).** Separate packages (`dobro_kafka`,
+  `dobro_sqs`) on a shared Broadway pipeline (`dobro_broadway`), each with a
+  required `relay:` option — `:app` (an outbox-reader subscription that
+  publishes to the broker) or `:cdc` (Debezium / MSK Connect reads the outbox;
+  Dobro runs no relay). They deliver at least once, so `:with_work` handlers
+  need `inbox: {:postgres, retention: ...}`. Headers: `event_type`, `tenant`,
+  `producer`, `aggregate_type`, `correlation_id`. The record key is
+  `partition_key`.
 
 ---
 

@@ -44,6 +44,11 @@ defmodule Dobro.Infra.Repo do
 
   def transaction(fun, opts \\ []), do: apply(repo(), :transaction, [fun, opts])
 
+  def rollback(value), do: apply(repo(), :rollback, [value])
+
+  @doc "Runs raw SQL through the repo's adapter (`Ecto.Adapters.SQL.query/4`)."
+  def query(sql, params \\ [], opts \\ []), do: apply(repo(), :query, [sql, params, opts])
+
   def in_transaction?, do: apply(repo(), :in_transaction?, [])
 
   @doc """

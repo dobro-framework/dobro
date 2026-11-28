@@ -17,8 +17,8 @@ defmodule Dobro.App.Command.EventDeliveryStrategy do
   When true, `stage/3` writes to the local DB and must run in a Postgres
   transaction (e.g. outbox insert).
 
-  Optional — defaults to true when not implemented. PubSub/None return false
-  because they do not stage durable work.
+  Optional — defaults to true when not implemented. None returns false
+  because it does not stage durable work.
   """
   @callback transactional_stage?() :: boolean()
   @optional_callbacks transactional_stage?: 0
@@ -32,15 +32,6 @@ defmodule Dobro.App.Command.EventDeliveryStrategy do
       {Dobro.Runtime.Command.EventDeliveryStrategy.Outbox, []}
     else
       raise ArgumentError, ":outbox event delivery strategy requires dobro_runtime"
-    end
-  end
-
-  def resolve(:pubsub) do
-    if Code.ensure_loaded?(Dobro.Runtime.Command.EventDeliveryStrategy.PubSub) do
-      {Dobro.Runtime.Command.EventDeliveryStrategy.PubSub, []}
-    else
-      raise ArgumentError,
-            ":pubsub event delivery strategy requires dobro_runtime"
     end
   end
 

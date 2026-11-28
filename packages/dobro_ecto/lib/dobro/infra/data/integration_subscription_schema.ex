@@ -1,9 +1,11 @@
 defmodule Dobro.Infra.Data.IntegrationSubscriptionSchema do
   @moduledoc """
-  Cursor for one handler on one integration pattern or one domain stream.
+  The cursor of one handler on one integration pattern or one domain stream.
 
-  `log` is `"integration"` or `"domain"`. Integration cursors use `last_position`.
-  Domain cursors use `last_inserted_at` and `last_event_id`.
+  `log` is `"integration"` or `"domain"`; `pattern` holds the pattern or the
+  stream name. The cursor is `(last_xid, last_position)`, where the position is
+  the integration outbox `position` or the domain outbox `id`. A row whose
+  `last_position` is `nil` has no cursor yet.
   """
 
   use TypedEctoSchema
@@ -15,9 +17,8 @@ defmodule Dobro.Infra.Data.IntegrationSubscriptionSchema do
     field :handler_module, :string, primary_key: true
     field :log, :string, primary_key: true
     field :pattern, :string, primary_key: true
+    field :last_xid, :integer
     field :last_position, :integer
-    field :last_inserted_at, :naive_datetime_usec
-    field :last_event_id, :integer
     field :failure_count, :integer, default: 0
     field :last_error, :string
 

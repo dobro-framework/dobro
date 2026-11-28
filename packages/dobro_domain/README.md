@@ -604,7 +604,9 @@ defmodule MyApp.AdapterRegistry do
 end
 ```
 
-When using `dobro_runtime`, the `EventHandlerSupervisor` starts a PubSub subscriber for each registered handler at application boot. Handlers should be **idempotent** — delivery is at-least-once.
+When using `dobro_runtime`, `Dobro.Runtime.Events.Supervisor` starts a poller for each registered handler at application boot. A `:with_work` handler (the default) runs in a transaction with its cursor move, so its writes apply once; side effects outside the database (emails, HTTP calls) should still be idempotent.
+
+A handler that has never run starts at the end of the outbox (`start: :end`). Use `start: :retained` to replay what the outbox still holds; the outbox keeps events only for its retention, so it is not a history.
 
 For read-model updates, use `Dobro.App.Projector` from `dobro_ecto` instead of a raw event handler.
 

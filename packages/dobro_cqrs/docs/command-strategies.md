@@ -4,6 +4,13 @@
 **Package:** `dobro_cqrs` (+ `dobro_runtime`, `dobro_ecto` for implementations)  
 **Replaces:** `CommandExecutor`, `CommandPersistence`, and coupled runtime adapters
 
+> **Event delivery has since changed.** The `:pubsub` strategy, the PubSub
+> subscribers and the outbox relay below were removed. `event_delivery_strategy`
+> now only decides *whether* a command stages its domain events (`:outbox` or
+> `:none`); the configured domain outbox decides *where*, and a transport
+> delivers them to handlers. See `Dobro.Runtime.Events` and the `dobro_runtime`
+> README. The sections on relays and PubSub are kept as the design history.
+
 ---
 
 ## Summary
@@ -79,16 +86,14 @@ Controls **how** successfully persisted domain events reach downstream consumers
 | Shorthand | Module | Description |
 |-----------|--------|-------------|
 | `:none` | `EventDeliveryStrategy.None` | **Default.** No delivery. |
-| `:pubsub` | `EventDeliveryStrategy.PubSub` | Broadcast on aggregate stream after commit. |
-| `:outbox` | `EventDeliveryStrategy.Outbox` | Insert outbox rows in the same transaction; async relay publishes later. |
+| `:outbox` | `EventDeliveryStrategy.Outbox` | Stage in the configured domain outbox, in the same transaction; a transport delivers them. |
 
-Delivery is independent of execution: `:inline` + `:pubsub` and `:actor` + `:none` are both valid.
+Delivery is independent of execution: `:inline` + `:outbox` and `:actor` + `:none` are both valid.
 
 **Package placement:**
 
 - `EventDeliveryStrategy` behaviour + `None` → `dobro_cqrs`
-- `EventDeliveryStrategy.PubSub` → `dobro_runtime`
-- `EventDeliveryStrategy.Outbox` + relay → `dobro_runtime` (optional) + schema in `dobro_ecto`
+- `EventDeliveryStrategy.Outbox`, the outbox and transport ports → `dobro_runtime`; tables and migrations in `dobro_ecto`
 
 ---
 
@@ -117,10 +122,12 @@ event_delivery_strategy: :none
 config :dobro_cqrs,
   execution_strategy: :actor_when_identified,
   persistence_strategy: :stateful,
-  event_delivery_strategy: :pubsub
+  event_delivery_strategy: :outbox
 
 config :dobro_runtime,
-  pubsub: Fm.PubSub
+  pubsub: Fm.PubSub,
+  domain_events: [...],       # outbox, transport, inbox, dead_letters, prune_interval
+  integration_events: [...]
 ```
 
 ### Per-handler override

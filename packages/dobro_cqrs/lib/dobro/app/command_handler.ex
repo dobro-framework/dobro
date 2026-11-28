@@ -16,6 +16,8 @@ defmodule Dobro.App.CommandHandler do
     - workspace: The workspace of the command, which can be used to store intermediate results
     - contract: The contract of the command
     - contract_attrs: Plain attrs map for contract construction (enriched by `:before_contract` middleware)
+    - notices: Non-failure notices for the caller, such as `:projection_pending` when a
+      route's projection wait timed out after the command committed
     """
     use TypedStruct
 
@@ -30,6 +32,7 @@ defmodule Dobro.App.CommandHandler do
       field :identity, map(), default: nil
       field :version, integer(), default: nil
       field :opts, list(), default: []
+      field :notices, list(atom()), default: []
     end
   end
 

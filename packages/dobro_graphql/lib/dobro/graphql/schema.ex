@@ -685,11 +685,18 @@ defmodule Dobro.Graphql.Schema do
   # @todo: Add ability to filter events to propagate / differentiate between domain and system/integration events
   # (in command handler)
   def build_mutation_payload(
-        %{value: %{result: result, events: events}} = resolution,
+        %{value: %{result: result, events: events} = value} = resolution,
         _
       ) do
+    # Notices (e.g. a projection still catching up) succeed with info messages.
+    value =
+      case Map.get(value, :notices, []) do
+        [] -> result
+        notices -> Dobro.Graphql.Payload.with_notices(result, notices)
+      end
+
     resolution
-    |> Map.put(:value, result)
+    |> Map.put(:value, value)
     |> Map.put(:context, Map.merge(resolution.context, %{events: events}))
   end
 

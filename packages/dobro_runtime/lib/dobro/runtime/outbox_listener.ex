@@ -63,7 +63,8 @@ defmodule Dobro.Runtime.OutboxListener do
   end
 
   defp connect(state) do
-    opts = Keyword.merge(connection_opts(), sync_connect: false, auto_reconnect: true)
+    # Connect synchronously, so LISTEN is in place before the pollers start.
+    opts = Keyword.merge(connection_opts(), sync_connect: true, auto_reconnect: true)
 
     case Postgrex.Notifications.start_link(opts) do
       {:ok, pid} ->
@@ -85,14 +86,14 @@ defmodule Dobro.Runtime.OutboxListener do
   end
 
   defp wake_domain(stream) when is_binary(stream) do
-    select([{{{:domain_poller, :_, stream}, :"$1", :_}, [], [:"$1"]}])
+    select([{{{:event_poller, :domain, :_, stream}, :"$1", :_}, [], [:"$1"]}])
     |> Enum.each(&send(&1, :notify))
   end
 
   defp wake_domain(_stream), do: :ok
 
   defp wake_integration(routing_key) when is_binary(routing_key) do
-    select([{{{:integration_poller, :_, :"$1"}, :"$2", :_}, [], [{{:"$1", :"$2"}}]}])
+    select([{{{:event_poller, :integration, :_, :"$1"}, :"$2", :_}, [], [{{:"$1", :"$2"}}]}])
     |> Enum.each(fn {pattern, pid} ->
       if Pattern.match?(pattern, routing_key), do: send(pid, :notify)
     end)

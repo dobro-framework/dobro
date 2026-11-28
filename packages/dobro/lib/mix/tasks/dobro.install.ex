@@ -38,8 +38,19 @@ if Code.ensure_loaded?(Igniter) do
       |> maybe_create_tenant_resolver(base, tenant?)
       |> configure_dobro(app_name, base, registry, pubsub, tenant?)
       |> add_runtime_children(pubsub)
+      |> then(fn igniter ->
+        {repo, igniter} = find_repo(igniter, base)
+        add_events_migration(igniter, repo)
+      end)
       |> Igniter.add_notice("""
       Dobro installed for #{inspect(app_name)}.
+
+      Events: each log's outbox, transport, inbox and dead letters are set in
+      config :dobro_runtime, :domain_events and :integration_events.
+      New event handlers start at the end of the log; `start: :retained`
+      replays what the outbox still holds. The outbox keeps events only for
+      its retention, so it is not a history: a projection that needs full
+      history rebuilds from the aggregates or the event store.
 
       Next:
         mix dobro.gen.bc #{inspect(base)}.Catalog.Products
@@ -126,13 +137,14 @@ if Code.ensure_loaded?(Igniter) do
       |> Igniter.Project.Config.configure(
         "config.exs",
         :dobro_runtime,
-        [:outbox_relay],
-        enabled: false,
-        batch_size: 100,
-        poll_interval_ms: 1_000,
-        claim_timeout_ms: 300_000,
-        purge_after_ms: nil,
-        purge_interval_ms: 60_000
+        [:domain_events],
+        {:code, Sourceror.parse_string!(events_config(7))}
+      )
+      |> Igniter.Project.Config.configure(
+        "config.exs",
+        :dobro_runtime,
+        [:integration_events],
+        {:code, Sourceror.parse_string!(events_config(30))}
       )
       |> Igniter.Project.Config.configure(
         "config.exs",
@@ -150,7 +162,7 @@ if Code.ensure_loaded?(Igniter) do
         "config.exs",
         :dobro_cqrs,
         [:event_delivery_strategy],
-        :pubsub
+        :outbox
       )
       |> then(fn igniter ->
         if repo do
@@ -179,6 +191,31 @@ if Code.ensure_loaded?(Igniter) do
       end)
     end
 
+    # Every key is required. The inbox stays :none while the transport never
+    # delivers an event twice; a broker transport needs {:postgres, retention: ...}.
+    defp events_config(outbox_days) do
+      """
+      [
+        outbox: {:postgres, retention: :timer.hours(24 * #{outbox_days})},
+        transport: {:postgres, concurrency: 1},
+        inbox: :none,
+        dead_letters: {:postgres, retention: :timer.hours(24 * 90)},
+        prune_interval: :timer.hours(1)
+      ]
+      """
+    end
+
+    defp add_events_migration(igniter, nil), do: igniter
+
+    defp add_events_migration(igniter, repo) do
+      Igniter.Libs.Ecto.gen_migration(igniter, repo, "add_dobro_events",
+        body: """
+        def up, do: Dobro.Ecto.Migrations.Events.up(version: 2)
+        def down, do: Dobro.Ecto.Migrations.Events.down(version: 0)
+        """
+      )
+    end
+
     defp find_repo(igniter, base) do
       candidate = Module.concat(base, Repo)
 
@@ -198,9 +235,7 @@ if Code.ensure_loaded?(Igniter) do
       |> Igniter.Project.Application.add_new_child(
         {Dobro.Runtime.AggregateSupervisor, name: Dobro.Runtime.AggregateSupervisor}
       )
-      |> Igniter.Project.Application.add_new_child(
-        {Dobro.Runtime.EventHandlerSupervisor, name: Dobro.Runtime.EventHandlerSupervisor}
-      )
+      |> Igniter.Project.Application.add_new_child(Dobro.Runtime.Events.Supervisor)
     end
   end
 else
