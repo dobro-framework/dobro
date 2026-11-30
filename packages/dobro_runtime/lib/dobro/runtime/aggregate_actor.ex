@@ -4,6 +4,13 @@ defmodule Dobro.Runtime.AggregateActor do
 
   In cluster mode the process holds an `ActorLock` for its key so only one
   instance runs cluster-wide. Idle actors stop after a TTL and release the lock.
+
+  The actor loads its aggregate once, and a missing one is a state, not an
+  error: each command says whether it needs the aggregate (`load :required`,
+  answered `not_found`) or creates it when missing (`load :optional`). So a
+  command refused for want of the aggregate does not stop the next one from
+  creating it, and a create refused does not leave the actor calling an
+  update with no aggregate.
   """
   use GenServer
 
@@ -23,7 +30,6 @@ defmodule Dobro.Runtime.AggregateActor do
       field(:identity, map())
       field(:tenant, TenantContext.t() | GlobalContext.t())
       field(:load_fn, atom())
-      field(:load_mode, atom(), default: :required)
       field(:persistence_strategy, atom())
       field(:actor_key, term())
       field(:holds_lock, boolean(), default: false)
@@ -50,7 +56,6 @@ defmodule Dobro.Runtime.AggregateActor do
     identity = Keyword.fetch!(opts, :identity)
     tenant = Keyword.fetch!(opts, :tenant)
     load_fn = Keyword.get(opts, :load_fn, :get_by)
-    load_mode = Keyword.get(opts, :load, :required)
     persistence_strategy = Keyword.get(opts, :persistence_strategy, :stateful)
     actor_key = Keyword.fetch!(opts, :actor_key)
     name = Keyword.get(opts, :name, ActorRegistry.via(actor_key))
@@ -61,7 +66,6 @@ defmodule Dobro.Runtime.AggregateActor do
         identity: identity,
         tenant: tenant,
         load_fn: load_fn,
-        load_mode: load_mode,
         persistence_strategy: persistence_strategy,
         actor_key: actor_key,
         holds_lock: false
@@ -124,7 +128,8 @@ defmodule Dobro.Runtime.AggregateActor do
            state.config.identity,
            state.config.tenant,
            persistence_strategy: state.config.persistence_strategy,
-           load: state.config.load_mode
+           # A missing aggregate loads as none; each command decides (`run_execute`).
+           load: :optional
          ) do
       {:ok, unit_of_work} ->
         state =
@@ -145,13 +150,13 @@ defmodule Dobro.Runtime.AggregateActor do
   end
 
   @impl GenServer
-  def handle_call({:execute, _, _, _, _, _}, _from, %{load_error: error} = state)
+  def handle_call({:execute, _, _, _, _, _, _}, _from, %{load_error: error} = state)
       when not is_nil(error) do
     {:reply, {:error, error}, state}
   end
 
   def handle_call(
-        {:execute, aggregate_fn, contract, message_identity, strategies, commit_opts},
+        {:execute, aggregate_fn, contract, load, message_identity, strategies, commit_opts},
         from,
         %{unit_of_work: nil, load_error: nil} = state
       ) do
@@ -159,12 +164,12 @@ defmodule Dobro.Runtime.AggregateActor do
      enqueue_execute(
        state,
        from,
-       {aggregate_fn, contract, message_identity, strategies, commit_opts}
+       {aggregate_fn, contract, load, message_identity, strategies, commit_opts}
      )}
   end
 
   def handle_call(
-        {:execute, aggregate_fn, contract, message_identity, strategies, commit_opts},
+        {:execute, aggregate_fn, contract, load, message_identity, strategies, commit_opts},
         _from,
         %__MODULE__{unit_of_work: unit_of_work, config: config} = state
       )
@@ -174,8 +179,7 @@ defmodule Dobro.Runtime.AggregateActor do
         state,
         config,
         unit_of_work,
-        aggregate_fn,
-        contract,
+        {aggregate_fn, contract, load},
         message_identity,
         strategies,
         commit_opts
@@ -187,12 +191,24 @@ defmodule Dobro.Runtime.AggregateActor do
   @doc """
   Runs `aggregate_fn` in the actor and commits the result.
 
-  `commit_opts` go to `Dobro.App.Command.Commit.run/7` (e.g. `:actor`).
+  `load` is the command's (`:required` or `:optional`): with no aggregate, a
+  required command is answered `not_found` and an optional one creates it
+  (`aggregate_fn/1`). `commit_opts` go to `Dobro.App.Command.Commit.run/7`
+  (e.g. `:actor`).
   """
-  def execute(name, aggregate_fn, contract, message_identity, strategies, commit_opts \\ []) do
+  def execute(
+        name,
+        aggregate_fn,
+        contract,
+        load,
+        message_identity,
+        strategies,
+        commit_opts \\ []
+      )
+      when load in [:required, :optional] do
     GenServer.call(
       name,
-      {:execute, aggregate_fn, contract, message_identity, strategies, commit_opts}
+      {:execute, aggregate_fn, contract, load, message_identity, strategies, commit_opts}
     )
   catch
     :exit, {{:error, error}, _} ->
@@ -237,18 +253,15 @@ defmodule Dobro.Runtime.AggregateActor do
   defp reply_pending_executes(%{pending_executes: []} = state), do: state
 
   defp reply_pending_executes(%{pending_executes: pending} = state) do
-    Enum.reduce(pending, %{state | pending_executes: []}, fn {from,
-                                                              {aggregate_fn, contract,
-                                                               message_identity, strategies,
-                                                               commit_opts}},
-                                                             state ->
+    Enum.reduce(pending, %{state | pending_executes: []}, fn {from, execute}, state ->
+      {aggregate_fn, contract, load, message_identity, strategies, commit_opts} = execute
+
       {reply, state} =
         run_execute(
           state,
           state.config,
           state.unit_of_work,
-          aggregate_fn,
-          contract,
+          {aggregate_fn, contract, load},
           message_identity,
           strategies,
           commit_opts
@@ -267,12 +280,25 @@ defmodule Dobro.Runtime.AggregateActor do
     %{state | pending_executes: []}
   end
 
+  # A command that needs the aggregate, with none: not found, and the actor
+  # stays as it is for the next command (which may create it).
+  defp run_execute(
+         state,
+         _config,
+         %{aggregate: nil},
+         {_aggregate_fn, _contract, :required},
+         _message_identity,
+         _strategies,
+         _commit_opts
+       ) do
+    {{:error, Error.new(:not_found)}, state}
+  end
+
   defp run_execute(
          state,
          config,
          unit_of_work,
-         aggregate_fn,
-         contract,
+         {aggregate_fn, contract, _load},
          message_identity,
          strategies,
          commit_opts
@@ -280,6 +306,7 @@ defmodule Dobro.Runtime.AggregateActor do
     alias Dobro.App.Command.Commit
     alias Dobro.App.Command.EventEnrichment
 
+    # No aggregate yet: the command creates it.
     call_args =
       if is_nil(unit_of_work.aggregate) do
         [contract]
