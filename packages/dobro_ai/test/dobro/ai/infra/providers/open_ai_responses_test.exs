@@ -89,4 +89,54 @@ defmodule Dobro.AI.Infra.Providers.OpenAiResponsesTest do
                tool_results: [%{call_id: "call_1", output: ~s({"ok":true})}]
              )
   end
+
+  describe "a 429 response" do
+    test "is not retried and is a quota error when the account has no credits" do
+      counter = :counters.new(1, [])
+
+      Tesla.Mock.mock(fn %{method: :post, url: "https://api.openai.com/v1/responses"} ->
+        :counters.add(counter, 1, 1)
+
+        %Tesla.Env{
+          status: 429,
+          body: %{
+            "error" => %{
+              "message" => "You have no credits remaining.",
+              "type" => "insufficient_quota",
+              "code" => "credit_balance_exhausted"
+            }
+          }
+        }
+      end)
+
+      assert {:error, %Dobro.Error{reason: :openai_quota_exhausted}} =
+               OpenAi.generate([%{role: :user, content: "hello"}], input_mode: :full)
+
+      assert :counters.get(counter, 1) == 1
+    end
+
+    test "is retried and then is a rate-limit error when it persists" do
+      counter = :counters.new(1, [])
+
+      Tesla.Mock.mock(fn %{method: :post, url: "https://api.openai.com/v1/responses"} ->
+        :counters.add(counter, 1, 1)
+
+        %Tesla.Env{
+          status: 429,
+          body: %{
+            "error" => %{
+              "message" => "Rate limit reached. Please try again in 0.001s.",
+              "type" => "requests",
+              "code" => "rate_limit_exceeded"
+            }
+          }
+        }
+      end)
+
+      assert {:error, %Dobro.Error{reason: :openai_rate_limited}} =
+               OpenAi.generate([%{role: :user, content: "hello"}], input_mode: :full)
+
+      assert :counters.get(counter, 1) == 4
+    end
+  end
 end

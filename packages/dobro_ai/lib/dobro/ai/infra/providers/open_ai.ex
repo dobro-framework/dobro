@@ -63,10 +63,9 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
         parse_responses_body(body)
 
       {:ok, %Tesla.Env{status: 429, body: body}} when attempt < @max_rate_limit_retries ->
-        sleep_ms = rate_limit_backoff_ms(body, attempt)
-        Logger.warning("openai.responses rate_limited retry=#{attempt + 1} sleep_ms=#{sleep_ms}")
-        Process.sleep(sleep_ms)
-        do_responses_generate(messages, opts, attempt + 1)
+        retry_rate_limited("openai.responses", body, attempt, fn ->
+          do_responses_generate(messages, opts, attempt + 1)
+        end)
 
       {:ok, %Tesla.Env{status: status, body: body}} when status in 400..499 ->
         Logger.warning(
@@ -79,17 +78,11 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
              description: openai_error_description(status, body)
            )}
         else
-          {:error,
-           Error.new(:openai_request_failed,
-             description: openai_error_description(status, body)
-           )}
+          {:error, request_error(status, body)}
         end
 
       {:ok, %Tesla.Env{status: status, body: body}} ->
-        {:error,
-         Error.new(:openai_request_failed,
-           description: openai_error_description(status, body)
-         )}
+        {:error, request_error(status, body)}
 
       {:error, reason} ->
         {:error,
@@ -310,20 +303,12 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
         end
 
       {:ok, %Tesla.Env{status: 429, body: body}} when attempt < @max_rate_limit_retries ->
-        sleep_ms = rate_limit_backoff_ms(body, attempt)
-
-        Logger.warning(
-          "openai.chat_completions rate_limited retry=#{attempt + 1} sleep_ms=#{sleep_ms}"
-        )
-
-        Process.sleep(sleep_ms)
-        do_chat_generate(messages, opts, attempt + 1)
+        retry_rate_limited("openai.chat_completions", body, attempt, fn ->
+          do_chat_generate(messages, opts, attempt + 1)
+        end)
 
       {:ok, %Tesla.Env{status: status, body: body}} ->
-        {:error,
-         Error.new(:openai_request_failed,
-           description: openai_error_description(status, body)
-         )}
+        {:error, request_error(status, body)}
 
       {:error, reason} ->
         {:error,
@@ -331,6 +316,38 @@ defmodule Dobro.AI.Infra.Providers.OpenAi do
            description: "OpenAI request failed: #{inspect(reason)}"
          )}
     end
+  end
+
+  # OpenAI answers 429 both for a rate limit, which clears after a pause, and for an
+  # account with no credits left, which does not: only the first is retried.
+  defp retry_rate_limited(label, body, attempt, retry) do
+    if quota_exhausted?(body) do
+      Logger.warning("#{label} quota_exhausted #{openai_error_description(429, body)}")
+      {:error, request_error(429, body)}
+    else
+      sleep_ms = rate_limit_backoff_ms(body, attempt)
+      Logger.warning("#{label} rate_limited retry=#{attempt + 1} sleep_ms=#{sleep_ms}")
+      Process.sleep(sleep_ms)
+      retry.()
+    end
+  end
+
+  defp quota_exhausted?(%{"error" => error}) when is_map(error) do
+    error["type"] == "insufficient_quota" or
+      error["code"] in ["insufficient_quota", "credit_balance_exhausted"]
+  end
+
+  defp quota_exhausted?(_body), do: false
+
+  defp request_error(status, body) do
+    reason =
+      cond do
+        status == 429 and quota_exhausted?(body) -> :openai_quota_exhausted
+        status == 429 -> :openai_rate_limited
+        true -> :openai_request_failed
+      end
+
+    Error.new(reason, description: openai_error_description(status, body))
   end
 
   defp rate_limit_backoff_ms(body, attempt) do
