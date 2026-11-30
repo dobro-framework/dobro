@@ -51,7 +51,10 @@ defmodule Dobro.Schema do
   - `required: true` — reject nil / empty string / empty list
   - `trim: true` — trim leading/trailing whitespace on assign (strings only);
     blank-after-trim becomes absent like `""` (opt-in; not applied on hydrate)
-  - `validate: [...]` — primitive validators (e.g. `:presence`, `{:min_length, n}`)
+  - `validate: [...]` — primitive validators (e.g. `:presence`, `{:min_length, n}`;
+    `{:min, n}` / `{:max, n}` on integers and decimals, failing with `:too_small` /
+    `:too_large`; `{:max_scale, n}` on decimals, at most n decimal places, failing
+    with `:too_many_decimal_places`). Nil passes: presence is `required:`'s job
   - `immutable: true` — reject assign after creation
   - `default: value` — struct default
 

@@ -24,6 +24,27 @@ defmodule Dobro.Schema.Types.DecimalTest do
     assert DecimalType.new("12abc") == nil
   end
 
+  test "min and max bound the value, inclusively" do
+    assert DecimalType.validate(Decimal.new("0"), {:min, 0}) == :ok
+    assert DecimalType.validate(Decimal.new("-0.01"), {:min, 0}) == {:error, :too_small}
+    assert DecimalType.validate(Decimal.new("100"), {:max, 100}) == :ok
+    assert DecimalType.validate(Decimal.new("100.01"), {:max, 100}) == {:error, :too_large}
+  end
+
+  test "max_scale allows at most that many decimal places, ignoring trailing zeros" do
+    assert DecimalType.validate(Decimal.new("12.34"), {:max_scale, 2}) == :ok
+    assert DecimalType.validate(Decimal.new("12.50"), {:max_scale, 1}) == :ok
+    assert DecimalType.validate(Decimal.new("1200"), {:max_scale, 0}) == :ok
+
+    assert DecimalType.validate(Decimal.new("12.345"), {:max_scale, 2}) ==
+             {:error, :too_many_decimal_places}
+  end
+
+  test "nil passes: presence is required's job" do
+    assert DecimalType.validate(nil, {:min, 0}) == :ok
+    assert DecimalType.validate(nil, {:max_scale, 2}) == :ok
+  end
+
   test "is a registered primitive" do
     assert Dobro.Schema.Types.type_module(:decimal) == DecimalType
   end

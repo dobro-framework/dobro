@@ -107,6 +107,12 @@ defmodule Dobro.Schema.Types do
     end
 
     @impl true
+    def validate(value, {:min, min}) when is_integer(value),
+      do: if(value >= min, do: :ok, else: {:error, :too_small})
+
+    def validate(value, {:max, max}) when is_integer(value),
+      do: if(value <= max, do: :ok, else: {:error, :too_large})
+
     def validate(_value, _validator), do: :ok
   end
 
@@ -169,7 +175,31 @@ defmodule Dobro.Schema.Types do
     def new(_), do: nil
 
     @impl true
+    def validate(%Elixir.Decimal{} = value, {:min, min}) do
+      if Elixir.Decimal.compare(value, Elixir.Decimal.new(min)) == :lt,
+        do: {:error, :too_small},
+        else: :ok
+    end
+
+    def validate(%Elixir.Decimal{} = value, {:max, max}) do
+      if Elixir.Decimal.compare(value, Elixir.Decimal.new(max)) == :gt,
+        do: {:error, :too_large},
+        else: :ok
+    end
+
+    # At most `scale` decimal places, ignoring trailing zeros ("1.50" has 1).
+    def validate(%Elixir.Decimal{} = value, {:max_scale, scale}) do
+      if places(value) <= scale, do: :ok, else: {:error, :too_many_decimal_places}
+    end
+
     def validate(_value, _validator), do: :ok
+
+    defp places(value) do
+      case Elixir.Decimal.normalize(value) do
+        %Elixir.Decimal{exp: exp} when exp < 0 -> -exp
+        _ -> 0
+      end
+    end
   end
 
   defmodule Map do
