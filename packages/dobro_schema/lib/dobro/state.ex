@@ -3,7 +3,19 @@ defmodule Dobro.State do
   Provides a pipeline for managing state
   """
   alias Dobro.Error
-  alias Dobro.Schema.{ListOf, NonNull, OneOf, OneOfBy, OneOfInput, Types, Validations}
+
+  alias Dobro.Schema.{
+    FunctionRef,
+    Input,
+    ListOf,
+    NonNull,
+    OneOf,
+    OneOfBy,
+    OneOfInput,
+    Types,
+    Validations
+  }
+
   import Dobro.Pipeline
   # @todo: move to domain layer
   alias Dobro.Schema.DomainValue
@@ -34,12 +46,40 @@ defmodule Dobro.State do
     end
   end
 
+  @doc """
+  The fields input may set: not `immutable:`, and not `computed:` (those are
+  derived by `compute_all/1`).
+  """
   def mutable_fields(%{} = pipeline) do
     pipeline.config.schema_module.__schema__()
     |> Enum.filter(fn {_field, {_type, opts}} ->
-      not Keyword.get(opts, :immutable, false)
+      not Keyword.get(opts, :immutable, false) and not Keyword.has_key?(opts, :computed)
     end)
     |> Enum.map(fn {field, _} -> field end)
+  end
+
+  @doc """
+  Sets every `computed:` field from the cast values. Skipped once the pipeline
+  has errors: a computed value would read fields that failed to cast.
+  """
+  def compute_all(%{} = pipeline) do
+    bind(pipeline, fn pipeline ->
+      schema_module = pipeline.config.schema_module
+
+      schema_module.__schema__()
+      |> Enum.filter(fn {_field, {_type, opts}} -> Keyword.has_key?(opts, :computed) end)
+      # `@schema` accumulates in reverse; compute in declaration order.
+      |> Enum.reverse()
+      |> Enum.reduce(pipeline, fn {field, {_type, opts}}, pipeline ->
+        value =
+          FunctionRef.call(Keyword.fetch!(opts, :computed), schema_module, [pipeline.state.value],
+            option: "computed:",
+            field: field
+          )
+
+        put_in_value(pipeline, field, value)
+      end)
+    end)
   end
 
   def assign_all(%{} = pipeline) do
@@ -87,7 +127,8 @@ defmodule Dobro.State do
         )
 
       true ->
-        reduce_list_field(pipeline, value, field, of_type, opts)
+        values = Enum.map(value, &prepare(pipeline, &1, field, opts))
+        reduce_list_field(pipeline, values, field, of_type, opts)
     end
   end
 
@@ -97,8 +138,32 @@ defmodule Dobro.State do
       input
       |> Map.get(field)
       |> maybe_trim(opts)
+      |> then(&prepare(pipeline, &1, field, opts))
 
     apply_field_value(pipeline, value, field, type, opts)
+  end
+
+  # `prepare:` shapes a child's input before it is cast (see `Dobro.Schema`).
+  # The child is normalised first, so a struct (a value copied from another
+  # record) is prepared again and a string key cannot outlast the one prepare
+  # sets.
+  defp prepare(pipeline, value, field, opts) do
+    case {Keyword.get(opts, :prepare), value} do
+      {nil, value} ->
+        value
+
+      {ref, %{} = child} ->
+        FunctionRef.call(
+          ref,
+          pipeline.config.schema_module,
+          [Input.normalize(child), pipeline.input],
+          option: "prepare:",
+          field: field
+        )
+
+      {_ref, value} ->
+        value
+    end
   end
 
   def validate(%{} = pipeline, specs) when is_list(specs) do

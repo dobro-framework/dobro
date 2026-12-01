@@ -57,6 +57,21 @@ defmodule Dobro.Schema do
     with `:too_many_decimal_places`). Nil passes: presence is `required:`'s job
   - `immutable: true` — reject assign after creation
   - `default: value` — struct default
+  - `computed: ref` — the field is derived, never taken from input. After the
+    input is assigned (and only when it cast without errors), `ref` is called
+    with the cast values (a map) and its result is the field's value, before
+    validations and invariants run. Loading trusts the stored value.
+  - `prepare: ref` — on a field holding a nested schema (or a list of them):
+    shapes each child's input before the child is cast. `ref` is called with
+    `(child_input, parent_input)` and returns the child input, so the parent
+    can set a field of its child (`prepare: {Amount, :in_category,
+    ["arrangements/coffin"]}`). The child input is normalised first (a struct
+    becomes a map, string keys become atoms); nil and non-map values pass
+    through untouched. It always runs, so it overwrites what the input sent.
+
+  `computed:` and `prepare:` name a function with `Dobro.Schema.FunctionRef`:
+  `:name` (this module), `{Module, :name}` or `{Module, :name, args}`, where
+  `args` are appended after the option's own arguments.
 
   ## Inline nested schemas
 
@@ -210,6 +225,10 @@ defmodule Dobro.Schema do
   end
 
   def __field__(name, type, opts, %Macro.Env{module: module}) do
+    for option <- [:computed, :prepare], Keyword.has_key?(opts, option) do
+      Dobro.Schema.FunctionRef.validate!(Keyword.fetch!(opts, option), option, name)
+    end
+
     Module.put_attribute(module, :schema, {name, {type, opts}})
     Module.put_attribute(module, :fields, name)
   end

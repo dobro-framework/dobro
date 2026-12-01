@@ -58,6 +58,7 @@ defmodule Dobro.Contract.Helpers do
   @doc "Materialises a contract struct from a validated pipeline."
   def cast(contract_module, %Pipeline{} = pipeline) do
     pipeline
+    |> compute_all()
     |> validate(contract_module.__schema__())
     |> bind(fn pipeline ->
       put_in(pipeline.state, %{

@@ -74,6 +74,7 @@ defmodule Dobro.Domain.ValueObject.Helpers do
   @doc "Validates and materialises a value object from an in-progress pipeline."
   def cast(value_object_module, %Pipeline{} = pipeline) do
     pipeline
+    |> compute_all()
     |> validate(value_object_module.__schema__())
     |> precondition(fn state, _input -> value_object_module.check_invariants(state) end)
     |> bind(fn pipeline ->

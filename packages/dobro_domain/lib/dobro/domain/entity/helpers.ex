@@ -65,6 +65,7 @@ defmodule Dobro.Domain.Entity.Helpers do
   @doc "Validates and materialises an entity from an in-progress pipeline."
   def cast(entity_module, %Pipeline{} = pipeline) do
     pipeline
+    |> compute_all()
     |> validate(entity_module.__schema__())
     |> precondition(fn state, _input -> entity_module.check_invariants(state) end)
     |> bind(fn pipeline ->
