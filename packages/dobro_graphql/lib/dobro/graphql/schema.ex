@@ -4,6 +4,12 @@ defmodule Dobro.Graphql.Schema do
 
   Provides `api/1` to expand commands, queries, and subscriptions from an API
   module, plus `api_mutation/2`, `api_query/2`, and `api_subscription/2`.
+
+  `types:` lists root types a module emits even when no API references them
+  (shared contracts, enums). A module is emitted in every direction it
+  supports, a contract as both its object and its `…Input`. An output contract
+  and its `Inputs` twin share a name, so register each for one direction:
+  `types: [{Contracts.Amount, :result}, {Contracts.Inputs.Amount, :input}]`.
   """
 
   alias Dobro.Graphql.Helpers.{Errors, Mutation}
@@ -26,7 +32,7 @@ defmodule Dobro.Graphql.Schema do
       opts
       |> Keyword.get(:types, [])
       |> List.wrap()
-      |> Enum.map(&Macro.expand(&1, caller))
+      |> Enum.map(&expand_root_type(&1, caller))
 
     auto_apis =
       case Keyword.fetch(opts, :auto_apis) do
@@ -179,27 +185,50 @@ defmodule Dobro.Graphql.Schema do
   defp stored_context_map([]), do: %{}
   defp stored_context_map(api_modules), do: context_map_for(api_modules)
 
+  # A root type is a module (seeded in every direction it supports) or
+  # `{module, :result | :input}`, seeded in that direction only: an output
+  # contract and its `Inputs` twin share a name, so each emits one side.
   defp seed_root_types(mod, types, context_map) do
-    Enum.each(types, fn type ->
-      Code.ensure_compiled(type)
+    Enum.each(types, fn
+      {type, direction} ->
+        Code.ensure_compiled(type)
+        _ = type_from_schema(mod, type, context_map, direction)
 
-      cond do
-        Dobro.Enum.enum?(type) ->
-          _ = type_from_schema(mod, type, context_map, :result)
-
-        OneOf.one_of?(type) or OneOfBy.one_of_by?(type) ->
-          _ = type_from_schema(mod, type, context_map, :result)
-          _ = type_from_schema(mod, type, context_map, :input)
-
-        schema_for(type) ->
-          _ = type_from_schema(mod, type, context_map, :result)
-          _ = type_from_schema(mod, type, context_map, :input)
-
-        true ->
-          raise ArgumentError, "#{inspect(type)} is not a GraphQL schema module"
-      end
+      type ->
+        seed_root_type(mod, type, context_map)
     end)
   end
+
+  defp seed_root_type(mod, type, context_map) do
+    Code.ensure_compiled(type)
+
+    cond do
+      Dobro.Enum.enum?(type) ->
+        _ = type_from_schema(mod, type, context_map, :result)
+
+      OneOf.one_of?(type) or OneOfBy.one_of_by?(type) ->
+        _ = type_from_schema(mod, type, context_map, :result)
+        _ = type_from_schema(mod, type, context_map, :input)
+
+      schema_for(type) ->
+        _ = type_from_schema(mod, type, context_map, :result)
+        _ = type_from_schema(mod, type, context_map, :input)
+
+      true ->
+        raise ArgumentError, "#{inspect(type)} is not a GraphQL schema module"
+    end
+  end
+
+  defp expand_root_type({type_ast, direction}, caller) when direction in [:result, :input] do
+    {Macro.expand(type_ast, caller), direction}
+  end
+
+  defp expand_root_type({_type_ast, direction}, _caller) do
+    raise ArgumentError,
+          "a root type's direction must be :result or :input, got: #{inspect(direction)}"
+  end
+
+  defp expand_root_type(type_ast, caller), do: Macro.expand(type_ast, caller)
 
   @doc false
   def owner_context(module, context_map) when is_atom(module) and is_map(context_map) do
