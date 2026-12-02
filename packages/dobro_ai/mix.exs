@@ -36,7 +36,8 @@ defmodule DobroAi.MixProject do
       dobro(:dobro_domain),
       dobro(:dobro_cqrs),
       dobro(:dobro_ecto),
-      {:ecto_sql, "~> 3.10"},
+      # 3.14 is the first Ecto with UUIDv7 (`autogenerate: [version: 7]`).
+      {:ecto_sql, "~> 3.14"},
       {:typed_ecto_schema, "~> 0.4.3", runtime: false},
       {:tesla, "~> 1.11"},
       {:jason, "~> 1.2"},

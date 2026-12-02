@@ -139,9 +139,28 @@ defmodule Dobro.State do
       |> Map.get(field)
       |> maybe_trim(opts)
       |> then(&prepare(pipeline, &1, field, opts))
+      |> then(&generate(pipeline, &1, field, opts))
 
     apply_field_value(pipeline, value, field, type, opts)
   end
+
+  # `generate:` fills a field the input left blank (a create command's
+  # identity: `generate: {Dobro.Domain.Id, :generate}`). A value the input
+  # sends is kept and cast as usual.
+  defp generate(pipeline, value, field, opts) when is_nil(value) or value == "" do
+    case Keyword.get(opts, :generate) do
+      nil ->
+        value
+
+      ref ->
+        FunctionRef.call(ref, pipeline.config.schema_module, [],
+          option: "generate:",
+          field: field
+        )
+    end
+  end
+
+  defp generate(_pipeline, value, _field, _opts), do: value
 
   # `prepare:` shapes a child's input before it is cast (see `Dobro.Schema`).
   # The child is normalised first, so a struct (a value copied from another
@@ -544,11 +563,28 @@ defmodule Dobro.State do
 
   def cast_field_value(%{} = pipeline, type, value, field, opts) do
     if Types.type_exists?(type) do
-      value = Types.type_module(type).new(value)
-      apply_primitive(pipeline, value, field, type, opts)
+      case cast_primitive(Types.type_module(type), value) do
+        {:ok, value} ->
+          apply_primitive(pipeline, value, field, type, opts)
+
+        :error ->
+          merge_accumulated_errors(pipeline, field, opts, [
+            Error.new(:invalid, path: field, description: "#{field} is invalid")
+          ])
+      end
     else
       apply_value_object(pipeline, value, field, type, opts)
     end
+  end
+
+  # A strict type (`Dobro.Schema.Type.cast/1`) refuses a value it cannot read;
+  # the others coerce it with `new/1`, as they always have.
+  defp cast_primitive(type_module, value) do
+    # Loaded first: `function_exported?/3` is false for a module not loaded
+    # yet (dev and test load lazily).
+    if Code.ensure_loaded?(type_module) and function_exported?(type_module, :cast, 1),
+      do: type_module.cast(value),
+      else: {:ok, type_module.new(value)}
   end
 
   defp validate_field_value(%{} = pipeline, value, field, type, opts)

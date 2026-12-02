@@ -12,6 +12,10 @@ Ports are how application code reaches infrastructure. A new capability gets a p
 
 Aggregate identity is the `identity do` block. The macro injects those fields. Callers do not redeclare them on `state`. `load :optional` is declared on the command. The default is `load :required`.
 
+An app's own tables use uuid keys (`:uuid`); integer `:id` is for records owned elsewhere. Every UUID Dobro or an app creates is a v7: `Dobro.Domain.Id.generate/0`, or Ecto's `autogenerate: [version: 7]` for a row with no domain identity. Never a v4 (`Ecto.UUID.generate()`, `gen_random_uuid()`). An aggregate declares its identity as `:uuid` with no generation; the create command generates it, `identity do field :id, :uuid, generate: {Dobro.Domain.Id, :generate} end` with `load :optional`, so the command arrives identified and runs in that aggregate's actor. `EventEnrichment.stamp_identity` puts the id on the new aggregate and enrichment on its events. A create-only aggregate function has no `/2`, so a create on an existing id is refused (`already_exists`). Update commands never generate. Child entities are numbered by their aggregate when it builds the event, after its preconditions. Identity columns have no database default. A value object never carries an id.
+
+The rule covers ids, not ordering columns. The outbox `position`, stream and aggregate versions, association `position`, and cursor and sequence columns stay integers with their own meaning. Never order by an id, even a time-ordered one: order by the column that means the order; an id may only be a sort's last tie-break.
+
 Do not add command or query scope modes; there is no `scope` macro. Tenancy is `%TenantContext{}` or `%GlobalContext{}` on the execution context. `Dobro.App.Api.Middleware.Tenant` checks that against the route's surfaces. `Dobro.App.ScopePolicy` checks it against the repo's `scopes` and `tenant_strategy`. A nil tenant is not a stand-in for global.
 
 Every repo declares `tenant_strategy:`: `:tenant_id`, `:schema`, or `:none` for a global table.

@@ -119,7 +119,9 @@ defmodule Dobro.Runtime.Outbox.Postgres do
     event_name = Map.fetch!(event, :event_name)
 
     %{
-      id: Map.get(event, :id) || Ecto.UUID.generate(),
+      # A v7 id like every other (Dobro.Domain.Id); readers order by
+      # (xid, position), never by this id.
+      id: Map.get(event, :id) || Dobro.Domain.Id.generate(),
       topic: topic,
       event_name: event_name,
       routing_key: Pattern.routing_key(topic, event_name),

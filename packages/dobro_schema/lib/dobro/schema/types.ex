@@ -15,6 +15,7 @@ defmodule Dobro.Schema.Types do
     map: Types.Map,
     any: Types.Any,
     id: Types.Integer,
+    uuid: Types.Uuid,
     boolean: Types.Boolean
   }
 
@@ -91,18 +92,39 @@ defmodule Dobro.Schema.Types do
 
   defmodule Integer do
     @moduledoc """
-    Integer type
+    Integer type (also `:id`, an integer key of a record owned elsewhere).
+
+    Strict: an integer, or a string that is a whole integer ("12", not "12abc"
+    and not a UUID). Anything else is refused as `:invalid` (`cast/1`), never
+    read up to its first non-digit.
     """
 
     @behaviour Dobro.Schema.Type
 
     @impl true
-    def new(value) when is_integer(value), do: value
+    def cast(nil), do: {:ok, nil}
+    def cast(value) when is_integer(value), do: {:ok, value}
 
+    def cast(value) when is_binary(value) do
+      case Elixir.String.trim(value) do
+        "" ->
+          {:ok, nil}
+
+        trimmed ->
+          case Elixir.Integer.parse(trimmed) do
+            {integer, ""} -> {:ok, integer}
+            _ -> :error
+          end
+      end
+    end
+
+    def cast(_value), do: :error
+
+    @impl true
     def new(value) do
-      case Elixir.Integer.parse(value) do
+      case cast(value) do
+        {:ok, integer} -> integer
         :error -> nil
-        {value, _} -> value
       end
     end
 
@@ -113,6 +135,46 @@ defmodule Dobro.Schema.Types do
     def validate(value, {:max, max}) when is_integer(value),
       do: if(value <= max, do: :ok, else: {:error, :too_large})
 
+    def validate(_value, _validator), do: :ok
+  end
+
+  defmodule Uuid do
+    @moduledoc """
+    UUID type (`:uuid`), the identity of a record its app owns.
+
+    Strict: only a canonical UUID string (8-4-4-4-12 hex digits), kept in
+    lower case. Anything else is refused as `:invalid` (`cast/1`). Projects to
+    GraphQL `ID`; schemas store it as `Ecto.UUID`.
+    """
+
+    @behaviour Dobro.Schema.Type
+
+    @canonical ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/
+
+    @impl true
+    def cast(nil), do: {:ok, nil}
+
+    def cast(value) when is_binary(value) do
+      case value |> Elixir.String.trim() |> Elixir.String.downcase() do
+        "" ->
+          {:ok, nil}
+
+        uuid ->
+          if Regex.match?(@canonical, uuid), do: {:ok, uuid}, else: :error
+      end
+    end
+
+    def cast(_value), do: :error
+
+    @impl true
+    def new(value) do
+      case cast(value) do
+        {:ok, uuid} -> uuid
+        :error -> nil
+      end
+    end
+
+    @impl true
     def validate(_value, _validator), do: :ok
   end
 

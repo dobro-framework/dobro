@@ -10,6 +10,7 @@ locals_without_parens = [
   query_handler: 2,
   query_handler: 3,
   identity: 1,
+  create_identity: 1,
   load: 1,
   payload: 1,
   result: 1,

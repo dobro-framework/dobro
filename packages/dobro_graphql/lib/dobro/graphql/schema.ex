@@ -365,6 +365,10 @@ defmodule Dobro.Graphql.Schema do
 
   def type_from_schema(mod, type, context_map, gql_type) when is_atom(type) do
     cond do
+      # A UUID is a GraphQL `ID`, like an integer key.
+      type == :uuid ->
+        :id
+
       type in Types.types() ->
         type
 
@@ -553,7 +557,12 @@ defmodule Dobro.Graphql.Schema do
 
   defp fields_from_schema(mod, schema, context_map, gql_type) do
     for {name, {field_type, opts}} <- schema do
-      required = Keyword.get(opts, :required, false)
+      # A `generate:` field is filled by the server when the input leaves it
+      # out (a create command's identity), so it is optional as an input.
+      required =
+        Keyword.get(opts, :required, false) and
+          not (gql_type == :input and Keyword.has_key?(opts, :generate))
+
       field_description = Keyword.get(opts, :description)
       absinthe_type = type_from_schema(mod, field_type, context_map, gql_type)
 

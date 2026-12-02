@@ -294,7 +294,63 @@ defmodule Dobro.Runtime.AggregateActor do
     {{:error, Error.new(:not_found)}, state}
   end
 
+  # A create-only command (`load :optional` and no `aggregate_fn/2`, so it
+  # cannot update) whose identity already has an aggregate: the id is taken.
+  # This answers a client-supplied id that exists, and is how a generated id
+  # (`generate:` on the command's identity) is never reused.
   defp run_execute(
+         state,
+         config,
+         %{aggregate: aggregate} = unit_of_work,
+         {aggregate_fn, _contract, :optional} = execute,
+         message_identity,
+         strategies,
+         commit_opts
+       )
+       when not is_nil(aggregate) do
+    if Code.ensure_loaded?(config.aggregate_module) and
+         function_exported?(config.aggregate_module, aggregate_fn, 2) do
+      do_run_execute(
+        state,
+        config,
+        unit_of_work,
+        execute,
+        message_identity,
+        strategies,
+        commit_opts
+      )
+    else
+      error =
+        Error.new(:already_exists,
+          description:
+            "#{inspect(config.aggregate_module)} #{inspect(config.identity)} already exists"
+        )
+
+      {{:error, error}, state}
+    end
+  end
+
+  defp run_execute(
+         state,
+         config,
+         unit_of_work,
+         execute,
+         message_identity,
+         strategies,
+         commit_opts
+       ) do
+    do_run_execute(
+      state,
+      config,
+      unit_of_work,
+      execute,
+      message_identity,
+      strategies,
+      commit_opts
+    )
+  end
+
+  defp do_run_execute(
          state,
          config,
          unit_of_work,

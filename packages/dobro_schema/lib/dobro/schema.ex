@@ -68,8 +68,15 @@ defmodule Dobro.Schema do
     ["arrangements/coffin"]}`). The child input is normalised first (a struct
     becomes a map, string keys become atoms); nil and non-map values pass
     through untouched. It always runs, so it overwrites what the input sent.
+  - `generate: ref` — fills the field when the input leaves it blank (nil or
+    ""), by calling `ref` with no arguments; a value the input sends is kept
+    and cast as usual. The field then satisfies `required:`, and GraphQL
+    projects it as a nullable input. It is for a create command's identity:
+    `field :id, :uuid, generate: {Dobro.Domain.Id, :generate}`. Unlike
+    `default:` (a static struct default) it runs per cast, and unlike
+    `computed:` it takes input.
 
-  `computed:` and `prepare:` name a function with `Dobro.Schema.FunctionRef`:
+  `computed:`, `prepare:` and `generate:` name a function with `Dobro.Schema.FunctionRef`:
   `:name` (this module), `{Module, :name}` or `{Module, :name, args}`, where
   `args` are appended after the option's own arguments.
 
@@ -225,7 +232,7 @@ defmodule Dobro.Schema do
   end
 
   def __field__(name, type, opts, %Macro.Env{module: module}) do
-    for option <- [:computed, :prepare], Keyword.has_key?(opts, option) do
+    for option <- [:computed, :prepare, :generate], Keyword.has_key?(opts, option) do
       Dobro.Schema.FunctionRef.validate!(Keyword.fetch!(opts, option), option, name)
     end
 

@@ -32,6 +32,10 @@ defmodule Dobro.Runtime.AggregateActorExecuteTest do
 
     # `load :required`: only ever on a saved aggregate.
     def arrange(aggregate, _contract), do: {:error, {:arranged, aggregate}}
+
+    # `load :optional`, create-only (no `/2`): a create whose identity is
+    # generated, or supplied by the client.
+    def create(contract), do: {:error, {:created, contract}}
   end
 
   setup do
@@ -86,6 +90,21 @@ defmodule Dobro.Runtime.AggregateActorExecuteTest do
 
     assert {:error, {:updated, %{name: "saved"}}} = run(pid, :save, :optional)
     assert {:error, {:arranged, %{name: "saved"}}} = run(pid, :arrange, :required)
+  end
+
+  test "a create-only command creates on an identity with no aggregate" do
+    pid = actor(%{id: 4})
+
+    assert {:error, {:created, %{}}} = run(pid, :create, :optional)
+  end
+
+  test "a create-only command on an identity that has an aggregate is already_exists" do
+    pid = actor(@saved)
+
+    assert {:error, %Dobro.Error{reason: :already_exists}} = run(pid, :create, :optional)
+    # The actor answers, and lives, for the next command.
+    assert {:error, {:updated, %{name: "saved"}}} = run(pid, :save, :optional)
+    assert Process.alive?(pid)
   end
 
   defp restore(app, key, nil), do: Application.delete_env(app, key)

@@ -1,6 +1,6 @@
 defmodule Dobro.Schema.FunctionRef do
   @moduledoc """
-  A field option that names a function: `computed:` and `prepare:`.
+  A field option that names a function: `computed:`, `prepare:` and `generate:`.
 
   Field options are kept in `@schema` and escaped into `__schema__/0` (and
   copied by `extends:`), so they cannot hold anonymous functions. A reference

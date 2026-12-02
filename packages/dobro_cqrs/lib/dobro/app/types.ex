@@ -20,6 +20,16 @@ defmodule Dobro.App.Types do
     field :id, :id
   end
 
+  # The same, for an aggregate whose table its app owns (a `:uuid` identity);
+  # `Identified` and `Deleted` stay for integer keys of records owned elsewhere.
+  defcontract UuidIdentified do
+    field :id, :uuid
+  end
+
+  defcontract UuidDeleted do
+    field :id, :uuid
+  end
+
   defcontract Filter do
     field :field, :string, required: true
     field :op, :string, required: true

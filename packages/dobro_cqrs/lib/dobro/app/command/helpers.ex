@@ -11,12 +11,14 @@ defmodule Dobro.App.Command.Helpers do
   @doc "Constructs a command struct for `command_module` from `args`."
   def new(command_module, %{} = args) do
     with {:ok, identity} <- cast_part(identity_module(command_module), args),
+         {:ok, create_identity} <- cast_part(create_identity_module(command_module), args),
          {:ok, payload} <- cast_part(payload_module(command_module), args) do
       id = Id.generate()
 
       {:ok,
        struct!(command_module, %{
          identity: identity,
+         create_identity: create_identity,
          payload: payload,
          message_identity: MessageIdentity.new!(%{id: id, correlation_id: id, causation_id: id})
        })}
@@ -26,6 +28,12 @@ defmodule Dobro.App.Command.Helpers do
   defp identity_module(command_module) do
     if function_exported?(command_module, :__identity__, 0),
       do: command_module.__identity__(),
+      else: nil
+  end
+
+  defp create_identity_module(command_module) do
+    if function_exported?(command_module, :__create_identity__, 0),
+      do: command_module.__create_identity__(),
       else: nil
   end
 

@@ -117,7 +117,6 @@ defmodule Dobro.App.CommandHandler.Pipeline do
     end
   end
 
-
   def put_result(pipeline, result) do
     put_in(pipeline.state.result, result)
   end
@@ -155,10 +154,33 @@ defmodule Dobro.App.CommandHandler.Pipeline do
       if is_nil(identity) and not custom_identify_fn_provided do
         pipeline
       else
-        apply_resolved_identity(pipeline, resolved_identity)
+        pipeline
+        |> apply_resolved_identity(resolved_identity)
+        |> fall_back_to_create_identity(resolved_identity)
       end
     end)
   end
+
+  # The natural key found no aggregate (`identity_fn` gave `{:ok, nil}`): a
+  # command that declares `create_identity` creates under it, so its actor is
+  # keyed by the new id from the start. Without one, nil keeps its meaning (the
+  # command runs inline, as `SetSettings` relies on).
+  defp fall_back_to_create_identity(%Pipeline{} = pipeline, {:ok, nil}) do
+    case Map.get(pipeline.input, :create_identity) do
+      nil ->
+        pipeline
+
+      create_identity ->
+        pipeline
+        |> put_in([Access.key(:state), Access.key(:identity)], identity_map(create_identity))
+        |> put_in_workspace(:identity_from_create_identity, true)
+    end
+  end
+
+  defp fall_back_to_create_identity(pipeline, _resolved), do: pipeline
+
+  defp identity_map(%_{} = identity), do: Map.from_struct(identity)
+  defp identity_map(%{} = identity), do: identity
 
   def put_aggregate_result(%Pipeline{state: %{unit_of_work: %{aggregate: aggregate}}} = pipeline) do
     bind(pipeline, fn pipeline ->
@@ -200,6 +222,19 @@ defmodule Dobro.App.CommandHandler.Pipeline do
   in handlers; call this arity when you need an explicit aggregate or handler module.
   """
   def execute_command(%Pipeline{} = pipeline, call_fn, aggregate_module, handler_module) do
+    executed = run_command(pipeline, call_fn, aggregate_module, handler_module)
+
+    # Lost a race to create on a natural key: retried once from the start, so
+    # `identify/2` now finds the winner and the command updates it.
+    executed =
+      if lost_create_race?(executed),
+        do: run_command(pipeline, call_fn, aggregate_module, handler_module),
+        else: executed
+
+    finalize(executed, [:result, :version, :events])
+  end
+
+  defp run_command(pipeline, call_fn, aggregate_module, handler_module) do
     specifications = Keyword.get(pipeline.config.opts, :if, [])
 
     pipeline
@@ -209,8 +244,17 @@ defmodule Dobro.App.CommandHandler.Pipeline do
     |> execute_aggregate(call_fn, aggregate_module, pipeline.config.opts, handler_module)
     |> run_middleware(:after_execute)
     |> put_command_result()
-    |> finalize([:result, :version, :events])
   end
+
+  # A create keyed by its `create_identity` (the natural key found nothing)
+  # that a unique constraint refused: another create of the same natural key
+  # committed first.
+  defp lost_create_race?(%Pipeline{errors: [_ | _] = errors} = pipeline) do
+    get_from_workspace(pipeline, :identity_from_create_identity) == true and
+      Enum.any?(errors, &match?(%Error{context: %{constraint: :unique}}, &1))
+  end
+
+  defp lost_create_race?(_pipeline), do: false
 
   @doc "Runs command middleware registered for `phase`."
   def run_middleware(%Pipeline{} = pipeline, phase) when is_atom(phase) do

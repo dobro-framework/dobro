@@ -77,14 +77,28 @@ defmodule Dobro.Infra.Data.WriteRepo do
   @spec changeset_errors(Ecto.Changeset.t()) :: [Error.t()]
   def changeset_errors(%Ecto.Changeset{} = changeset) do
     changeset
-    |> Ecto.Changeset.traverse_errors(&interpolate/1)
+    |> Ecto.Changeset.traverse_errors(fn {_message, opts} = error ->
+      {interpolate(error), opts}
+    end)
     |> Enum.flat_map(fn
       {field, messages} when is_list(messages) ->
-        Enum.map(messages, &Error.new(:invalid, path: field, description: &1))
+        Enum.map(messages, fn {message, opts} ->
+          Error.new(:invalid, path: field, description: message, context: constraint(opts))
+        end)
 
       {field, _nested} ->
         [Error.new(:invalid, path: field)]
     end)
+  end
+
+  # A database constraint's kind (`unique`, `foreign`, …) and name, so a
+  # caller can tell a refused insert from a bad value (the reason stays
+  # `:invalid`). A natural-key create that loses a race retries on `unique`.
+  defp constraint(opts) do
+    case Keyword.get(opts, :constraint) do
+      nil -> nil
+      kind -> %{constraint: kind, constraint_name: Keyword.get(opts, :constraint_name)}
+    end
   end
 
   defp interpolate({message, opts}) do

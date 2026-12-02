@@ -7,7 +7,8 @@ defmodule Dobro.AI.Infra.SessionSchema do
   import Ecto.Changeset
 
   @schema_prefix "shared"
-  @primary_key {:id, :id, autogenerate: true}
+  # A session is a row with no domain identity: Ecto fills its UUIDv7 key.
+  @primary_key {:id, Ecto.UUID, autogenerate: [version: 7]}
   @timestamps_opts [inserted_at: :created_at, updated_at: :updated_at]
   typed_schema "ai_sessions" do
     field(:user_id, :integer)
