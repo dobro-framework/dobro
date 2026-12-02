@@ -142,7 +142,7 @@ defmodule Dobro.Infra.Data.Query.One do
             Map.put(result, name, assoc)
         end
 
-      %Ecto.Association.Has{owner_key: owner_key, related_key: related_key} ->
+      %Ecto.Association.Has{owner_key: owner_key} = assoc ->
         case Map.get(result, owner_key) do
           nil ->
             Map.put(result, name, [])
@@ -153,9 +153,8 @@ defmodule Dobro.Infra.Data.Query.One do
 
             rows =
               preload_spec
-              |> Helpers.assoc_preload_query(selection, context)
-              |> where([row], field(row, ^related_key) == ^fk)
-              |> then(fn q -> Dobro.Infra.Repo.all(q, repo_opts) end)
+              |> has_rows_query(assoc, fk, selection, context)
+              |> Dobro.Infra.Repo.all(repo_opts)
 
             Map.put(result, name, rows)
         end
@@ -164,6 +163,22 @@ defmodule Dobro.Infra.Data.Query.One do
         result
     end
   end
+
+  @doc false
+  # A parent's rows of a has-many association, in the association's
+  # `preload_order` as an Ecto preload reads them (e.g. a list by position).
+  @spec has_rows_query(map(), Ecto.Association.Has.t(), term(), term(), term()) ::
+          Ecto.Query.t()
+  def has_rows_query(preload_spec, %Ecto.Association.Has{} = assoc, fk, selection, context) do
+    preload_spec
+    |> Helpers.assoc_preload_query(selection, context)
+    |> where([row], field(row, ^assoc.related_key) == ^fk)
+    |> in_preload_order(assoc.preload_order)
+  end
+
+  defp in_preload_order(query, order) when order in [nil, []], do: query
+  defp in_preload_order(query, {m, f, a}), do: in_preload_order(query, apply(m, f, a))
+  defp in_preload_order(query, order) when is_list(order), do: order_by(query, ^order)
 
   defp selected_preloads(preloads, selection, mappings) do
     Enum.filter(preloads, &Helpers.preload_selected?(&1.name, selection, mappings))
