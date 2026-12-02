@@ -375,6 +375,10 @@ defmodule Dobro.Infra.Data.Query.Helpers do
 
     fields =
       case Map.get(selection.associations, name) do
+        # Read whole (a `rest:` association, see `Query.Runner`).
+        _ when is_map_key(spec, :whole) ->
+          default_fields
+
         %Selection{fields: assoc_fields, associations: nested} when map_size(assoc_fields) > 0 ->
           # As for the root (`selection_fields/2`): a nested contract the row
           # holds in its own column (e.g. a jsonb OneOfBy) is tracked as an

@@ -30,7 +30,25 @@ defmodule Dobro.Schema.OneOf do
   The module body must define `discr/1`. Transports may encode a one_of as an
   exclusive-key map (e.g. GraphQL `@oneOf`). Keys are the underscored leaf module
   name (`DependencyGroup` → `:dependency_group`). That encoding is mechanical —
-  not part of the Dobro type meaning.
+  not part of the Dobro type meaning. A keyed value is cast as the member its
+  key names; `discr/1` decides for an unkeyed one (a load, an event), and a
+  struct of a twin oneof's member (an input contract with the same leaf name)
+  is cast as the member with its key.
+
+  ## Shared fields
+
+  Fields every member declares, with the same type, can be named as shared:
+
+      defoneof Provision, types: [CoffinProvision, FlowersProvision],
+        shared: [:id, :provision_type, :notes] do
+        def discr(%{provision_type: :coffin}), do: CoffinProvision
+        ...
+      end
+
+  Each member is checked at compile time (a member without one, or with
+  another type or `required:`, is refused). GraphQL projects a result oneof with shared
+  fields as an interface its members implement, instead of a union; inputs
+  stay a keyed `@oneOf`.
   """
 
   defstruct [:of_types, :discr_fn]
@@ -55,17 +73,28 @@ defmodule Dobro.Schema.OneOf do
     else
       types = Keyword.fetch!(opts, :types)
       discr = Keyword.fetch!(opts, :discr)
+      shared = Keyword.get(opts, :shared, [])
 
       unless is_list(types) and types != [] do
         raise ArgumentError, "Dobro.Schema.OneOf requires a non-empty :types list"
       end
 
+      unless is_list(shared) and Enum.all?(shared, &is_atom/1) do
+        raise ArgumentError, "Dobro.Schema.OneOf :shared must be a list of field names"
+      end
+
       quote do
         @dobro_one_of_types unquote(types)
         @dobro_one_of_discr unquote(discr)
+        @dobro_one_of_shared unquote(shared)
+
+        Dobro.Schema.OneOf.check_shared!(__MODULE__, @dobro_one_of_types, @dobro_one_of_shared)
 
         @doc false
         def __one_of_types__, do: @dobro_one_of_types
+
+        @doc false
+        def __one_of_shared__, do: @dobro_one_of_shared
 
         @doc false
         def __one_of__ do
@@ -92,6 +121,7 @@ defmodule Dobro.Schema.OneOf do
   """
   defmacro defoneof(module_name, opts, do: block) do
     types = Keyword.fetch!(opts, :types)
+    shared = Keyword.get(opts, :shared, [])
 
     unless is_list(types) and types != [] do
       raise ArgumentError, "defoneof requires a non-empty :types list"
@@ -101,10 +131,65 @@ defmodule Dobro.Schema.OneOf do
       defmodule unquote(module_name) do
         use Dobro.Schema.OneOf,
           types: unquote(types),
-          discr: &__MODULE__.discr/1
+          discr: &__MODULE__.discr/1,
+          shared: unquote(shared)
 
         unquote(block)
       end
+    end
+  end
+
+  @doc """
+  Refuses shared fields that a member does not declare, or declares with
+  another type than the others. Run when the oneof compiles.
+  """
+  def check_shared!(_one_of, _types, []), do: :ok
+
+  def check_shared!(one_of, types, shared) do
+    for field <- shared do
+      declared =
+        Enum.map(types, fn type ->
+          Code.ensure_compiled!(type)
+
+          case List.keyfind(type.__schema__(), field, 0) do
+            # Required too: a transport types the shared field once (GraphQL
+            # an interface's field, which each member must match).
+            {^field, {field_type, opts}} ->
+              {field_type, Keyword.get(opts, :required, false)}
+
+            nil ->
+              raise ArgumentError,
+                    "#{inspect(one_of)} shares #{inspect(field)}, " <>
+                      "which its member #{inspect(type)} does not declare"
+          end
+        end)
+
+      case Enum.uniq(declared) do
+        [_type] ->
+          :ok
+
+        _types ->
+          raise ArgumentError,
+                "#{inspect(one_of)} shares #{inspect(field)}, " <>
+                  "which its members declare with different types"
+      end
+    end
+
+    :ok
+  end
+
+  @doc """
+  The shared fields' schema (`[{field, {type, opts}}]`), as its first member
+  declares them; `[]` for a oneof without shared fields.
+  """
+  def shared_schema(one_of) when is_atom(one_of) do
+    case one_of.__one_of_shared__() do
+      [] ->
+        []
+
+      shared ->
+        schema = one_of.__one_of_types__() |> hd() |> then(& &1.__schema__())
+        Enum.map(shared, &List.keyfind(schema, &1, 0))
     end
   end
 

@@ -8,7 +8,7 @@ defmodule Dobro.App.Selection do
 
   use TypedStruct
 
-  alias Dobro.Schema.{ListOf, NonNull, OneOfBy, Types}
+  alias Dobro.Schema.{ListOf, NonNull, OneOf, OneOfBy, Types}
 
   typedstruct do
     field(:fields, MapSet.t(), default: MapSet.new())
@@ -57,10 +57,11 @@ defmodule Dobro.App.Selection do
   A selected OneOfBy brings the field that chooses its member (its
   controller, e.g. a list item's `kind` for its `attrs`): without it the
   value cannot be read, whether or not the caller asked for the controller.
+  A oneof result (or association) is read by its members' fields together.
   """
   @spec from_projection(map(), module()) :: t()
   def from_projection(projected, result_module) do
-    schema = result_module.__schema__()
+    schema = result_schema(result_module)
 
     fields =
       projected
@@ -69,6 +70,18 @@ defmodule Dobro.App.Selection do
 
     associations = association_fields(projected, schema)
     %__MODULE__{fields: fields, associations: associations}
+  end
+
+  # A oneof's members' fields, together: a transport selects each member's
+  # own fields (GraphQL by fragment) beside the shared ones.
+  defp result_schema(result_module) do
+    if OneOf.one_of?(result_module) do
+      result_module.__one_of_types__()
+      |> Enum.flat_map(& &1.__schema__())
+      |> Enum.uniq_by(fn {name, _} -> name end)
+    else
+      result_module.__schema__()
+    end
   end
 
   defp one_of_by_controllers(projected, schema) do

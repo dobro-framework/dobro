@@ -9,6 +9,28 @@ defmodule Dobro.Infra.Data.MappingsTest do
     def value(%__MODULE__{} = line), do: Map.from_struct(line)
   end
 
+  # A polymorphic child: its type is a column, its own fields go in `details`.
+  defmodule ProvisionRow do
+    use Ecto.Schema
+
+    @primary_key {:id, Ecto.UUID, autogenerate: false}
+    schema "provisions" do
+      field :plan_id, Ecto.UUID
+      field :position, :integer
+      field :provision_type, :string
+      field :details, :map, default: %{}
+    end
+  end
+
+  defmodule PlanRow do
+    use Ecto.Schema
+
+    @primary_key {:id, Ecto.UUID, autogenerate: false}
+    schema "plans" do
+      has_many :provisions, ProvisionRow, foreign_key: :plan_id
+    end
+  end
+
   describe "normalize/1" do
     test "normalises keyword mappings" do
       assert %{
@@ -19,6 +41,23 @@ defmodule Dobro.Infra.Data.MappingsTest do
                  fields: [abbreviation: {:in, :json_attributes}],
                  associations: [role_ids: {:role_links, :role_id}]
                )
+    end
+  end
+
+  describe "normalize/1 of quoted mappings" do
+    test "reads a tuple of three or more as written in a repo's use" do
+      quoted =
+        quote do
+          [
+            fields: [phone: {:in, :json_attributes, :phone_number}],
+            associations: [provisions: {:ordered, :provisions, rest: {:in, :details}}]
+          ]
+        end
+
+      assert %{
+               fields: %{phone: {:in, :json_attributes, :phone_number}},
+               associations: %{provisions: {:ordered, :provisions, rest: {:in, :details}}}
+             } == Mappings.normalize(quoted)
     end
   end
 
@@ -132,11 +171,84 @@ defmodule Dobro.Infra.Data.MappingsTest do
                Mappings.get_association(dto, {:ordered, :additional_contacts})
     end
 
+    test "rest: keeps a child's fields that are no column in its container" do
+      provisions = [
+        %{id: "p1", provision_type: "coffin", size: 3, notes: nil},
+        %{id: "p2", provision_type: "flowers", family_only: true, lines: [%{id: "l1"}]}
+      ]
+
+      assert %{
+               provisions: [
+                 %{id: "p1", provision_type: "coffin", position: 0, details: %{size: 3}},
+                 %{
+                   id: "p2",
+                   provision_type: "flowers",
+                   position: 1,
+                   details: %{family_only: true, lines: [%{id: "l1"}]}
+                 }
+               ]
+             } ==
+               Mappings.put_association(
+                 %{},
+                 provisions,
+                 {:ordered, :provisions, rest: {:in, :details}},
+                 PlanRow
+               )
+    end
+
+    test "rest: reads the container back beside the columns, which win" do
+      dto = %{
+        provisions: [
+          %ProvisionRow{
+            id: "p1",
+            provision_type: "coffin",
+            position: 0,
+            details: %{"size" => 3, "id" => "stale"}
+          }
+        ]
+      }
+
+      assert [%{id: "p1", provision_type: "coffin", position: 0, plan_id: nil, size: 3}] ==
+               Mappings.get_association(dto, {:ordered, :provisions, rest: {:in, :details}})
+    end
+
+    test "rest: needs the parent schema" do
+      assert_raise ArgumentError, ~r/needs the parent schema/, fn ->
+        Mappings.put_association(
+          %{},
+          [%{id: "p1"}],
+          {:ordered, :provisions, rest: {:in, :details}}
+        )
+      end
+    end
+
+    test "position: as an option, as a third element" do
+      assert %{additional_contacts: [%{person_id: 5, sort_order: 0}]} ==
+               Mappings.put_association(
+                 %{},
+                 [%{person_id: 5}],
+                 {:ordered, :additional_contacts, position: :sort_order}
+               )
+    end
+
     test "treats not-loaded associations as empty" do
       dto = %{role_links: %Ecto.Association.NotLoaded{}}
       assert [] == Mappings.get_association(dto, {:role_links, :role_id})
       assert [] == Mappings.get_association(dto, :role_links)
       assert [] == Mappings.get_association(dto, {:ordered, :role_links})
+    end
+
+    test "rest_associations names the associations with rest:" do
+      mappings =
+        Mappings.normalize(
+          associations: [
+            provisions: {:ordered, :provisions, rest: {:in, :details}},
+            contacts: {:ordered, :additional_contacts, :sort_order},
+            lines: :order_lines
+          ]
+        )
+
+      assert Mappings.rest_associations(mappings) == [:provisions]
     end
 
     test "preload_names includes bare-atom and ordered associations" do
@@ -180,6 +292,24 @@ defmodule Dobro.Infra.Data.MappingsTest do
       result = %{id: 1, order_lines: [%{id: 2}], additional_contacts: [%{id: 3}]}
 
       assert result == Mappings.apply_to_result(result, mappings)
+    end
+
+    test "reads an ordered child's rest: fields back beside its columns" do
+      mappings =
+        Mappings.normalize(
+          associations: [provisions: {:ordered, :provisions, rest: {:in, :details}}]
+        )
+
+      result = %{
+        id: 1,
+        provisions: [%{id: "p1", provision_type: "coffin", details: %{"size" => 3}}]
+      }
+
+      assert %{id: 1, provisions: [%{id: "p1", provision_type: "coffin", size: 3}]} ==
+               Mappings.apply_to_result(result, mappings)
+
+      unloaded = %{id: 1}
+      assert unloaded == Mappings.apply_to_result(unloaded, mappings)
     end
   end
 

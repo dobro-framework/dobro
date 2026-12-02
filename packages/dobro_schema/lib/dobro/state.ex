@@ -230,15 +230,21 @@ defmodule Dobro.State do
 
   # Missing or empty
   def apply_field_value(%{} = pipeline, value, field, %NonNull{of_type: of_type}, opts) do
-    if null_value?(value) do
-      merge_accumulated_errors(
-        pipeline,
-        field,
-        opts,
-        [Error.new(:required, path: field, description: "#{field} is required")]
-      )
-    else
-      cast_field_value(pipeline, of_type, value, field, opts)
+    cond do
+      null_value?(value) ->
+        merge_accumulated_errors(
+          pipeline,
+          field,
+          opts,
+          [Error.new(:required, path: field, description: "#{field} is required")]
+        )
+
+      # A oneof member is chosen as for a nullable one (`list_of(non_null(Node))`).
+      one_of_type?(of_type) ->
+        apply_field_value(pipeline, value, field, of_type, opts)
+
+      true ->
+        cast_field_value(pipeline, of_type, value, field, opts)
     end
   end
 
@@ -294,13 +300,15 @@ defmodule Dobro.State do
     cast_field_value(pipeline, type, value, field, opts)
   end
 
-  # Keyed exclusive envelope (e.g. GraphQL @oneOf) first; otherwise discr_fn.
+  # A keyed exclusive envelope (e.g. GraphQL @oneOf) names its member by its
+  # key, so the member's value need not say which it is; an unkeyed value (a
+  # load, an event, a member struct) goes through discr_fn.
   defp apply_one_of(pipeline, value, field, _one_of, of_types, discr_fn, opts) do
     variants = OneOf.keyed_variants(of_types)
 
     case OneOfInput.unwrap(OneOfInput.new(variants), value) do
-      {:ok, {_name, variant_value}} ->
-        cast_discriminated_member(pipeline, variant_value, field, of_types, discr_fn, opts)
+      {:ok, {name, variant_value}} ->
+        cast_field_value(pipeline, Keyword.fetch!(variants, name), variant_value, field, opts)
 
       {:error, :one_of_exclusive} ->
         add_error(
@@ -519,8 +527,13 @@ defmodule Dobro.State do
     end
   end
 
+  # A member's struct, or its twin's: a struct of another oneof whose member
+  # has the same leaf name (an input contract cast into its domain oneof), so
+  # the same key.
   defp resolve_untagged_member(variants, %{__struct__: mod} = value) do
-    case Enum.find(variants, fn {_name, type} -> type == mod end) do
+    key = OneOf.member_key(mod)
+
+    case Enum.find(variants, fn {name, type} -> type == mod or name == key end) do
       {name, type} -> {:ok, {name, type, value}}
       nil -> {:error, :could_not_assign}
     end
@@ -542,6 +555,16 @@ defmodule Dobro.State do
 
   defp resolve_untagged_member(_variants, _), do: {:error, :one_of_required}
 
+  defp one_of_type?(%OneOf{}), do: true
+  defp one_of_type?(%OneOfBy{}), do: true
+  defp one_of_type?(%OneOfInput{}), do: true
+
+  defp one_of_type?(type) when is_atom(type) and not is_nil(type) do
+    OneOf.one_of?(type) or OneOfBy.one_of_by?(type) or one_of_input_module?(type)
+  end
+
+  defp one_of_type?(_type), do: false
+
   defp one_of_input_module?(module) when is_atom(module) do
     Code.ensure_loaded?(module) and function_exported?(module, :__one_of_input__, 0)
   end
@@ -551,7 +574,9 @@ defmodule Dobro.State do
       Types.type_exists?(type) ->
         {:ok, Types.type_module(type).new(value)}
 
-      function_exported?(type, :new, 1) ->
+      # Loaded first: `function_exported?/3` is false for a module not loaded
+      # yet (dev and test load lazily), which would keep the value uncast.
+      Code.ensure_loaded?(type) and function_exported?(type, :new, 1) ->
         type.new(value)
 
       true ->

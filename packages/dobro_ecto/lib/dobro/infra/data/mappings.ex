@@ -49,6 +49,20 @@ defmodule Dobro.Infra.Data.Mappings do
   changeset should `cast_assoc/2` (typically with `on_replace: :delete`) so
   inserts/updates/orphans sync by child primary key. Align the entity
   `identity:` field with that PK (or map it via field mappings).
+
+  An ordered mapping takes options instead of a position field:
+
+      associations: [
+        provisions: {:ordered, :provisions, rest: {:in, :details}}
+        # position: :sort_order, as above, is an option too
+      ]
+
+  `rest: {:in, container}` keeps every child field that is not a column of
+  the child's schema in that map column: a polymorphic child (a oneof of
+  entities) whose members hold different fields. It is written there, and
+  read back beside the columns (write repo loads and read repo results), so
+  a member loads from one flat map. A column wins over a stored key of the
+  same name.
   """
 
   @type field_mapping ::
@@ -62,6 +76,7 @@ defmodule Dobro.Infra.Data.Mappings do
           | {atom(), atom()}
           | {:ordered, atom()}
           | {:ordered, atom(), atom()}
+          | {:ordered, atom(), keyword()}
 
   @type t :: %{
           fields: %{optional(atom()) => field_mapping()},
@@ -80,10 +95,34 @@ defmodule Dobro.Infra.Data.Mappings do
   end
 
   def normalize(mappings) when is_list(mappings) do
+    mappings = literal(mappings)
+
     %{
       fields: Map.new(Keyword.get(mappings, :fields, [])),
       associations: Map.new(Keyword.get(mappings, :associations, []))
     }
+  end
+
+  # Mappings written in a repo's `use` arrive quoted: a tuple of three or more
+  # elements is `{:{}, meta, elements}` (`{:ordered, assoc, opts}`).
+  defp literal({:{}, _meta, elements}) when is_list(elements),
+    do: elements |> Enum.map(&literal/1) |> List.to_tuple()
+
+  defp literal({left, right}), do: {literal(left), literal(right)}
+  defp literal(list) when is_list(list), do: Enum.map(list, &literal/1)
+  defp literal(other), do: other
+
+  @doc """
+  The associations whose children keep their own fields in a container
+  (`rest:`). A read takes their rows whole: a selection cannot narrow them by
+  column.
+  """
+  @spec rest_associations(t()) :: [atom()]
+  def rest_associations(%{associations: associations}) do
+    for {_field, {:ordered, assoc, opts}} <- associations,
+        is_list(opts),
+        Keyword.has_key?(opts, :rest),
+        do: assoc
   end
 
   @doc "Empty mappings."
@@ -129,6 +168,16 @@ defmodule Dobro.Infra.Data.Mappings do
     Enum.reduce(associations, result, fn
       {_domain_field, {:ordered, _assoc}}, acc ->
         acc
+
+      # A child's `rest:` fields, read back beside its columns.
+      {_domain_field, {:ordered, assoc, opts}}, acc when is_list(opts) ->
+        case {Map.get(acc, assoc), Keyword.get(opts, :rest)} do
+          {rows, {:in, container}} when is_list(rows) ->
+            Map.put(acc, assoc, Enum.map(rows, &with_rest(&1, container)))
+
+          _ ->
+            acc
+        end
 
       {_domain_field, {:ordered, _assoc, _position}}, acc ->
         acc
@@ -216,6 +265,15 @@ defmodule Dobro.Infra.Data.Mappings do
     get_association(dto, assoc)
   end
 
+  def get_association(dto, {:ordered, assoc, opts}) when is_atom(assoc) and is_list(opts) do
+    rows = get_association(dto, assoc)
+
+    case Keyword.get(opts, :rest) do
+      {:in, container} -> Enum.map(rows, &with_rest(&1, container))
+      nil -> rows
+    end
+  end
+
   def get_association(dto, {assoc, fk}) when is_atom(assoc) and is_atom(fk) do
     ids_from_assoc(Map.get(dto, assoc), fk)
   end
@@ -232,15 +290,29 @@ defmodule Dobro.Infra.Data.Mappings do
   - `{:ordered, assoc}` / `{:ordered, assoc, position}` — same dump, plus
     stamps the position field from list index (default `:position`); nil values
     are dropped from each row so `cast_assoc` does not see `id: nil`
+  - `{:ordered, assoc, opts}` — `position:` and `rest: {:in, container}`
+
+  `schema` is the parent's Ecto schema: `rest:` finds the child's columns
+  from it.
   """
-  @spec put_association(map(), [term()], association_mapping()) :: map()
-  def put_association(dto, values, {:ordered, assoc})
+  @spec put_association(map(), [term()], association_mapping(), module() | nil) :: map()
+  def put_association(dto, values, mapping, schema \\ nil)
+
+  def put_association(dto, values, {:ordered, assoc}, schema)
       when is_atom(assoc) and is_list(values) do
-    put_association(dto, values, {:ordered, assoc, :position})
+    put_association(dto, values, {:ordered, assoc, :position}, schema)
   end
 
-  def put_association(dto, values, {:ordered, assoc, position_field})
+  def put_association(dto, values, {:ordered, assoc, position_field}, schema)
       when is_atom(assoc) and is_atom(position_field) and is_list(values) do
+    put_association(dto, values, {:ordered, assoc, [position: position_field]}, schema)
+  end
+
+  def put_association(dto, values, {:ordered, assoc, opts}, schema)
+      when is_atom(assoc) and is_list(opts) and is_list(values) do
+    position_field = Keyword.get(opts, :position, :position)
+    split = rest_splitter(Keyword.get(opts, :rest), schema, assoc)
+
     rows =
       values
       |> Enum.with_index()
@@ -249,17 +321,18 @@ defmodule Dobro.Infra.Data.Mappings do
         |> dump_assoc_row()
         |> reject_nil_values()
         |> Map.put(position_field, index)
+        |> split.()
       end)
 
     Map.put(dto, assoc, rows)
   end
 
-  def put_association(dto, ids, {assoc, fk})
+  def put_association(dto, ids, {assoc, fk}, _schema)
       when is_atom(assoc) and is_atom(fk) and is_list(ids) do
     Map.put(dto, assoc, Enum.map(ids, fn id -> %{fk => id} end))
   end
 
-  def put_association(dto, values, assoc) when is_atom(assoc) and is_list(values) do
+  def put_association(dto, values, assoc, _schema) when is_atom(assoc) and is_list(values) do
     Map.put(dto, assoc, Enum.map(values, &dump_assoc_row/1))
   end
 
@@ -273,6 +346,48 @@ defmodule Dobro.Infra.Data.Mappings do
       %{} = row -> Map.get(row, fk)
       other -> other
     end)
+  end
+
+  # `rest: {:in, container}`: a child's fields that are no column of its
+  # schema go into the container.
+  defp rest_splitter(nil, _schema, _assoc), do: & &1
+
+  defp rest_splitter({:in, container}, schema, assoc) when is_atom(container) do
+    columns = MapSet.new(child_columns(schema, assoc))
+
+    fn row ->
+      {kept, rest} = Map.split_with(row, fn {key, _} -> MapSet.member?(columns, key) end)
+      Map.put(kept, container, rest)
+    end
+  end
+
+  defp child_columns(schema, assoc) when is_atom(schema) and not is_nil(schema) do
+    case schema.__schema__(:association, assoc) do
+      %{related: related} ->
+        related.__schema__(:fields)
+
+      nil ->
+        raise ArgumentError, "#{inspect(schema)} has no association #{inspect(assoc)}"
+    end
+  end
+
+  defp child_columns(nil, assoc) do
+    raise ArgumentError, "rest: on #{inspect(assoc)} needs the parent schema to find its columns"
+  end
+
+  # The container's keys beside the row's columns, which win.
+  defp with_rest(row, container) do
+    row = row_attrs(row)
+
+    case Map.get(row, container) do
+      rest when is_map(rest) ->
+        rest
+        |> Dobro.Schema.Input.normalize()
+        |> Map.merge(Map.delete(row, container))
+
+      _ ->
+        Map.delete(row, container)
+    end
   end
 
   defp assoc_name({:ordered, assoc}) when is_atom(assoc), do: assoc

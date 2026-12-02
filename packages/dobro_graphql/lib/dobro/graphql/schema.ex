@@ -170,9 +170,15 @@ defmodule Dobro.Graphql.Schema do
       |> Enum.uniq()
       |> dedupe_referenced_types()
 
+    interfaces = interfaces_by_member(referenced_types, context_map)
+
     type_blocks =
       Enum.map(referenced_types, fn {type_mod, gql_type} ->
-        build_type(env.module, type_mod, context_map: context_map, gql_type: gql_type)
+        build_type(env.module, type_mod,
+          context_map: context_map,
+          gql_type: gql_type,
+          interfaces: interfaces
+        )
       end)
 
     quote do
@@ -444,6 +450,24 @@ defmodule Dobro.Graphql.Schema do
   defp union_type_from_schema(_mod, _type, _context_map, gql_type) do
     raise ArgumentError,
           "Dobro.Schema.OneOf/OneOfBy is only supported for GraphQL :result or :input, got: #{inspect(gql_type)}"
+  end
+
+  # A result oneof with shared fields is an interface; each member's object
+  # names the interfaces it implements.
+  defp interface?(type) do
+    OneOf.one_of?(type) and OneOf.shared_schema(type) != []
+  end
+
+  defp interfaces_by_member(referenced_types, context_map) do
+    for {type_mod, :union} <- referenced_types,
+        is_atom(type_mod),
+        interface?(type_mod),
+        member <- union_member_types(type_mod),
+        reduce: %{} do
+      acc ->
+        name = name_for([namespace_for(type_mod, context_map), name_from_module(type_mod)])
+        Map.update(acc, member, [name], &Enum.uniq(&1 ++ [name]))
+    end
   end
 
   defp union_member_types(type) do
@@ -780,6 +804,7 @@ defmodule Dobro.Graphql.Schema do
   def build_type(mod, type_mod, opts \\ []) do
     gql_type = Keyword.get(opts, :gql_type, :result)
     context_map = Keyword.get(opts, :context_map, %{})
+    interfaces = Keyword.get(opts, :interfaces, %{})
 
     cond do
       gql_type == :one_of_input ->
@@ -793,7 +818,10 @@ defmodule Dobro.Graphql.Schema do
           (is_atom(type_mod) and (OneOf.one_of?(type_mod) or OneOfBy.one_of_by?(type_mod)) and
              gql_type != :input) ->
         Code.ensure_compiled(type_mod)
-        build_union_type(type_mod, context_map)
+
+        if interface?(type_mod),
+          do: build_interface_type(mod, type_mod, context_map),
+          else: build_union_type(type_mod, context_map)
 
       gql_type == :enum or (is_atom(type_mod) and Dobro.Enum.enum?(type_mod)) ->
         Code.ensure_compiled(type_mod)
@@ -801,7 +829,7 @@ defmodule Dobro.Graphql.Schema do
 
       true ->
         Code.ensure_compiled(type_mod)
-        build_object_type(mod, type_mod, gql_type, context_map)
+        build_object_type(mod, type_mod, gql_type, context_map, Map.get(interfaces, type_mod, []))
     end
   end
 
@@ -845,7 +873,7 @@ defmodule Dobro.Graphql.Schema do
     end
   end
 
-  defp build_object_type(mod, type_mod, gql_type, context_map) do
+  defp build_object_type(mod, type_mod, gql_type, context_map, interfaces) do
     suffix = if gql_type == :input, do: "input", else: nil
     namespace = namespace_for(type_mod, context_map)
     type_name = name_for([namespace, name_from_module(type_mod), suffix])
@@ -859,19 +887,41 @@ defmodule Dobro.Graphql.Schema do
           end
         end
 
+      :result when interfaces == [] ->
+        quote do
+          object unquote(type_name) do
+            unquote(fields)
+          end
+        end
+
       :result ->
         quote do
           object unquote(type_name) do
+            interfaces(unquote(interfaces))
             unquote(fields)
           end
         end
     end
   end
 
+  # A oneof's shared fields, as its first member declares them, and the same
+  # resolve_type a union has.
+  defp build_interface_type(mod, type_mod, context_map) do
+    namespace = namespace_for(type_mod, context_map)
+    type_name = name_for([namespace, name_from_module(type_mod)])
+    fields = fields_from_schema(mod, OneOf.shared_schema(type_mod), context_map, :result)
+
+    quote do
+      interface unquote(type_name) do
+        unquote_splicing(fields)
+        unquote(resolve_type_ast(type_mod, context_map))
+      end
+    end
+  end
+
   defp build_union_type(type_mod, context_map) do
     namespace = namespace_for(type_mod, context_map)
     type_name = name_for([namespace, name_from_module(type_mod)])
-    escaped_context_map = Macro.escape(context_map)
 
     member_names =
       Enum.map(union_member_types(type_mod), fn member ->
@@ -882,23 +932,30 @@ defmodule Dobro.Graphql.Schema do
     quote do
       union unquote(type_name) do
         types(unquote(member_names))
-
-        resolve_type(fn value, _resolution ->
-          case unquote(type_mod).resolve_type(value) do
-            nil ->
-              nil
-
-            member_mod ->
-              member_ns =
-                Dobro.Graphql.Schema.namespace_for(member_mod, unquote(escaped_context_map))
-
-              Dobro.Graphql.Schema.name_for([
-                member_ns,
-                Dobro.Graphql.Schema.name_from_module(member_mod)
-              ])
-          end
-        end)
+        unquote(resolve_type_ast(type_mod, context_map))
       end
+    end
+  end
+
+  defp resolve_type_ast(type_mod, context_map) do
+    escaped_context_map = Macro.escape(context_map)
+
+    quote do
+      resolve_type(fn value, _resolution ->
+        case unquote(type_mod).resolve_type(value) do
+          nil ->
+            nil
+
+          member_mod ->
+            member_ns =
+              Dobro.Graphql.Schema.namespace_for(member_mod, unquote(escaped_context_map))
+
+            Dobro.Graphql.Schema.name_for([
+              member_ns,
+              Dobro.Graphql.Schema.name_from_module(member_mod)
+            ])
+        end
+      end)
     end
   end
 

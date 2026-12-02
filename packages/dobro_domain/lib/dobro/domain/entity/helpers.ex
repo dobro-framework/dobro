@@ -9,11 +9,15 @@ defmodule Dobro.Domain.Entity.Helpers do
   import Dobro.Pipeline
   import Dobro.State
 
-  @doc "Initialises an entity pipeline from raw input."
+  @doc """
+  Initialises an entity pipeline from raw input, normalised as a value
+  object's is (a struct becomes a map, string keys from `jsonb` or an event
+  become atoms), so an entity loads from stored JSON too.
+  """
   def transition(entity_module, input, state \\ %State{}) do
     config = %{schema_module: entity_module}
 
-    Pipeline.new(state: state, input: input, config: config)
+    Pipeline.new(state: state, input: Dobro.Schema.Input.normalize(input), config: config)
   end
 
   @doc """

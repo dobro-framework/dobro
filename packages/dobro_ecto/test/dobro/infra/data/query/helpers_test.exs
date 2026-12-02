@@ -73,6 +73,26 @@ defmodule Dobro.Infra.Data.Query.HelpersTest do
     assert inspect(query) =~ "select: [:id, :name]"
   end
 
+  test "a preload read whole (a rest: association) takes every declared field" do
+    # Its rows keep their own fields in a container, each its member's: a
+    # selection of the members' fields names no column.
+    preload_spec = %{
+      name: :tenant,
+      schema: Dobro.Ecto.Test.Schemas.TenantSchema,
+      fields: [:id, :name],
+      preloads: [],
+      whole: true
+    }
+
+    selection = %Selection{
+      associations: %{tenant: %Selection{fields: MapSet.new([:id, :size])}}
+    }
+
+    query = Helpers.assoc_preload_query(preload_spec, selection)
+
+    assert inspect(query) =~ "select: [:id, :name]"
+  end
+
   test "needed_fields/3 loads all declared fields when selection includes computed fields" do
     spec = %Spec{
       module: __MODULE__,

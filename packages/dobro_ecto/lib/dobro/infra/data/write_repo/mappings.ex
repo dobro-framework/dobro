@@ -37,7 +37,7 @@ defmodule Dobro.Infra.Data.WriteRepo.Mappings do
                 "use :mappings for declarative field/association maps, or :mapper for a custom module"
 
       true ->
-        {inline_mapper_ast(mappings), preloads}
+        {inline_mapper_ast(mappings, Keyword.get(opts, :schema)), preloads}
     end
   end
 
@@ -47,12 +47,12 @@ defmodule Dobro.Infra.Data.WriteRepo.Mappings do
     end
   end
 
-  defp inline_mapper_ast(mappings) do
+  defp inline_mapper_ast(mappings, schema) do
     quote do
       use Dobro.Infra.Data.Mapper
 
       unquote(field_clauses(mappings.fields))
-      unquote(association_clauses(mappings.associations))
+      unquote(association_clauses(mappings.associations, schema))
 
       def get_from_dto(dto, key), do: super(dto, key)
       def put_in_dto(dto, key, value), do: super(dto, key, value)
@@ -80,9 +80,10 @@ defmodule Dobro.Infra.Data.WriteRepo.Mappings do
     end
   end
 
-  defp association_clauses(associations) when map_size(associations) == 0, do: nil
+  defp association_clauses(associations, _schema) when map_size(associations) == 0, do: nil
 
-  defp association_clauses(associations) do
+  # The schema (an alias, expanded in the repo) lets `rest:` find a child's columns.
+  defp association_clauses(associations, schema) do
     keys = Map.keys(associations)
     escaped = Macro.escape(associations)
 
@@ -100,7 +101,8 @@ defmodule Dobro.Infra.Data.WriteRepo.Mappings do
          Dobro.Infra.Data.Mappings.put_association(
            dto,
            value,
-           Map.fetch!(@association_mappings, key)
+           Map.fetch!(@association_mappings, key),
+           unquote(schema)
          )}
       end
     end

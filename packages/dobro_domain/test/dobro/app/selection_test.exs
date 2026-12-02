@@ -32,6 +32,61 @@ defmodule Dobro.App.SelectionTest do
     end
   end
 
+  # A oneof association: each member's fields are selected by fragment.
+  defmodule Line do
+    use Dobro.Schema
+
+    schema do
+      field(:id, :uuid)
+      field(:kind, :string)
+    end
+  end
+
+  defmodule Coffin do
+    use Dobro.Schema
+
+    schema do
+      field(:id, :uuid)
+      field(:coffin, Line)
+    end
+  end
+
+  defmodule Flowers do
+    use Dobro.Schema
+
+    schema do
+      field(:id, :uuid)
+      field(:lines, list_of(Line))
+    end
+  end
+
+  defmodule Provision do
+    use Dobro.Schema.OneOf, types: [Coffin, Flowers], discr: &__MODULE__.discr/1
+    def discr(_), do: nil
+  end
+
+  defmodule Plan do
+    use Dobro.Schema
+
+    schema do
+      field(:id, :uuid)
+      field(:provisions, list_of(Provision))
+    end
+  end
+
+  test "a oneof association is read by its members' fields together" do
+    projected = %{
+      id: :leaf,
+      provisions: %{id: :leaf, coffin: %{kind: :leaf}, lines: %{id: :leaf}}
+    }
+
+    %{associations: %{provisions: provisions}} = Selection.from_projection(projected, Plan)
+
+    assert provisions.fields == MapSet.new([:id])
+    assert provisions.associations.coffin.fields == MapSet.new([:kind])
+    assert provisions.associations.lines.fields == MapSet.new([:id])
+  end
+
   test "treats list_of(contract) as an association when nested projection is present" do
     projected = %{id: :leaf, fields: %{from: :leaf, to: :leaf}}
 

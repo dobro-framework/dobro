@@ -36,4 +36,68 @@ defmodule Dobro.Schema.OneOfTest do
     assert Dobro.Schema.OneOf.member_key(Group) == :group
     assert Dobro.Schema.OneOf.keyed_variants(SampleNode) == [leaf: Leaf, group: Group]
   end
+
+  describe "shared fields" do
+    defmodule Coffin do
+      use Dobro.Schema
+
+      schema do
+        field :id, :uuid
+        field :notes, :string
+        field :size, :integer
+      end
+    end
+
+    defmodule Flowers do
+      use Dobro.Schema
+
+      schema do
+        field :id, :uuid
+        field :notes, :string
+        field :family_only, :boolean
+      end
+    end
+
+    defoneof Provision, types: [Coffin, Flowers], shared: [:id, :notes] do
+      def discr(%{size: _}), do: Coffin
+      def discr(_), do: Flowers
+    end
+
+    test "names the fields every member declares, with their schema" do
+      assert Provision.__one_of_shared__() == [:id, :notes]
+
+      assert [{:id, {:uuid, _}}, {:notes, {:string, _}}] =
+               Dobro.Schema.OneOf.shared_schema(Provision)
+    end
+
+    test "a oneof without them shares nothing" do
+      assert SampleNode.__one_of_shared__() == []
+      assert Dobro.Schema.OneOf.shared_schema(SampleNode) == []
+    end
+
+    test "refuses a shared field a member does not declare" do
+      assert_raise ArgumentError, ~r/its member .*Flowers does not declare/, fn ->
+        defoneof MissingShared, types: [Coffin, Flowers], shared: [:size] do
+          def discr(_), do: Coffin
+        end
+      end
+    end
+
+    test "refuses a shared field the members declare with different types" do
+      defmodule OtherFlowers do
+        use Dobro.Schema
+
+        schema do
+          field :id, :id
+          field :notes, :string
+        end
+      end
+
+      assert_raise ArgumentError, ~r/declare with different types/, fn ->
+        defoneof MixedShared, types: [Coffin, OtherFlowers], shared: [:id] do
+          def discr(_), do: Coffin
+        end
+      end
+    end
+  end
 end

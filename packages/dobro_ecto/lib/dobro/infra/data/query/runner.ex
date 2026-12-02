@@ -13,7 +13,7 @@ defmodule Dobro.Infra.Data.Query.Runner do
   """
   @spec run(module(), module(), map(), term()) :: term()
   def run(repo_module, query_module, args, context \\ nil) do
-    spec = query_module.__spec__()
+    spec = read_rest_whole(query_module.__spec__(), repo_mappings(repo_module))
 
     result =
       case spec.type do
@@ -28,6 +28,23 @@ defmodule Dobro.Infra.Data.Query.Runner do
     |> apply_enrich(spec, context)
     |> apply_mappings(repo_module, spec.type)
   end
+
+  # A `rest:` association's rows hold their fields in a container, and each
+  # its own member's (see `Dobro.Infra.Data.Mappings`): a selection cannot
+  # narrow them by column, so they are read whole.
+  defp read_rest_whole(%Spec{preloads: preloads} = spec, mappings) when preloads != [] do
+    whole = Mappings.rest_associations(mappings)
+
+    %{
+      spec
+      | preloads:
+          Enum.map(preloads, fn preload ->
+            if preload.name in whole, do: Map.put(preload, :whole, true), else: preload
+          end)
+    }
+  end
+
+  defp read_rest_whole(spec, _mappings), do: spec
 
   defp apply_computed({:ok, result}, %Spec{type: type} = spec, context)
        when type in [:one, :list],
