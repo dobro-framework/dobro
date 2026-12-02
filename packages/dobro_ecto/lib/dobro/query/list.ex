@@ -241,7 +241,8 @@ defmodule Dobro.Query.List do
       match?(n when is_integer(n) and n >= 0, Keyword.get(opts, :total_count)) ->
         {:ok, Keyword.get(opts, :total_count)}
 
-      spec.count == :skip ->
+      # The caller reads no total (e.g. an enrich loader).
+      Keyword.get(opts, :count) == :skip or spec.count == :skip ->
         {:ok, 0}
 
       spec.count == :estimated ->
@@ -347,5 +348,4 @@ defmodule Dobro.Query.List do
   end
 
   defp parse_direction(_), do: :asc
-
 end

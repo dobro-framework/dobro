@@ -166,6 +166,48 @@ defmodule Dobro.Graphql.SelectionTest do
     assert Map.has_key?(selection.associations, :next_of_kin)
   end
 
+  test "a field selected by two fragments keeps what each asked for" do
+    # As two members of an interface list each select the same field: the
+    # later selection must not drop the earlier one's nested fields.
+    inline = fn selections ->
+      %Fragment.Inline{
+        type_condition: %Absinthe.Blueprint.TypeReference.Name{name: "PeopleInvolved"},
+        selections: selections
+      }
+    end
+
+    projected = [
+      %Field{
+        name: "result",
+        selections: [
+          inline.([
+            %Field{
+              name: "nextOfKin",
+              selections: [%Field{name: "relationship", selections: []}]
+            }
+          ]),
+          inline.([
+            %Field{
+              name: "nextOfKin",
+              selections: [%Field{name: "personId", selections: []}]
+            },
+            %Field{name: "caseId", selections: []}
+          ])
+        ]
+      }
+    ]
+
+    selection =
+      GraphqlSelection.from_mutation_projected_fields(projected, %Resolution{}, PeopleInvolved)
+
+    assert MapSet.member?(selection.fields, :case_id)
+
+    assert MapSet.equal?(
+             selection.associations.next_of_kin.fields,
+             MapSet.new([:person_id, :relationship])
+           )
+  end
+
   test "from_mutation_projected_fields without result falls back to all scalars" do
     projected = [%Field{name: "successful", selections: []}]
 

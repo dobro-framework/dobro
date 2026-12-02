@@ -64,8 +64,8 @@ defmodule Dobro.Infra.Data.ReadRepo do
 
       use Dobro.Infra.Data.Query.Definition
 
-      def run(query_module, args, context \\ nil) do
-        Dobro.Infra.Data.Query.Runner.run(__MODULE__, query_module, args, context)
+      def run(query_module, args, context \\ nil, opts \\ []) do
+        Dobro.Infra.Data.Query.Runner.run(__MODULE__, query_module, args, context, opts)
       end
 
       def __allowed_scopes__, do: @allowed_scopes
@@ -128,7 +128,6 @@ defmodule Dobro.Infra.Data.ReadRepo do
           {:ok, result}
       end
     end
-
   end
 
   defmodule NoTenantStrategy do
@@ -165,7 +164,6 @@ defmodule Dobro.Infra.Data.ReadRepo do
       queryable
       |> Dobro.Infra.Repo.aggregate(aggregate)
     end
-
   end
 
   defmodule TenantIdStrategy do

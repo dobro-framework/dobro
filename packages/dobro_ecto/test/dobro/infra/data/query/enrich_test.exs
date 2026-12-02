@@ -146,8 +146,9 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
   end
 
   defmodule FakeRepo do
-    def run(FakeQuery, %{ids: ids}, context) do
+    def run(FakeQuery, %{ids: ids}, context, opts) do
       send(self(), {:query_loaded, ids, context})
+      send(self(), {:query_opts, opts})
 
       {:ok,
        %{
@@ -176,5 +177,185 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
 
     assert_received {:query_loaded, [7], ^context}
     assert enriched.next_of_kin.person == %{id: 7, name: "Q7", postcode: "P7"}
+  end
+
+  test "a query loader is called as a loader: no count, and not the read's selection" do
+    enriches = [
+      %{path: [:next_of_kin], key: :person_id, into: :person, with: {:query, FakeRepo, FakeQuery}}
+    ]
+
+    # The read selects only a few root fields, which the loader's query
+    # would otherwise narrow its own fields to.
+    selection = %Selection{
+      fields: MapSet.new([:id, :name]),
+      associations: %{
+        next_of_kin: %Selection{associations: %{person: %Selection{fields: MapSet.new([:id])}}}
+      }
+    }
+
+    row = %{next_of_kin: %{person_id: 7}}
+    Enrich.run(row, enriches, Context.new(selection: selection))
+
+    assert_received {:query_loaded, [7], %Context{selection: nil}}
+    assert_received {:query_opts, [count: :skip]}
+  end
+
+  describe "paths" do
+    @place %{path: [:provisions, :points], key: :place_id, into: :place, with: {Loader, :load}}
+
+    test "walk lists anywhere along them" do
+      row = %{
+        provisions: [
+          %{"points" => [%{"place_id" => 1}, %{"place_id" => 2}]},
+          %{line: %{amount: %{}}},
+          %{"points" => [%{"place_id" => 1}]}
+        ]
+      }
+
+      enriched = Enrich.run(row, [@place], Context.new([]))
+
+      assert_received {:loaded, ids, _}
+      assert Enum.sort(ids) == [1, 2]
+
+      assert [%{points: [first, second]}, %{line: _} = untouched, %{points: [third]}] =
+               enriched.provisions
+
+      assert first.place.name == "Name 1"
+      assert second.place.name == "Name 2"
+      assert third.place.name == "Name 1"
+      refute Map.has_key?(untouched, :points)
+    end
+
+    test "a step naming several fields reaches the nodes under any of them" do
+      product = %{
+        path: [:provisions, [:line, :lines], :amount],
+        key: :product_service_id,
+        into: :product_service,
+        with: {Loader, :load}
+      }
+
+      row = %{
+        provisions: [
+          %{line: %{"amount" => %{"product_service_id" => 5}}},
+          %{lines: [%{amount: %{product_service_id: 6}}, %{amount: %{product_service_id: nil}}]},
+          %{line: nil}
+        ]
+      }
+
+      # Only one member's field selects the option: the loader still runs.
+      selection = %Selection{
+        associations: %{
+          provisions: %Selection{
+            associations: %{
+              lines: %Selection{
+                associations: %{
+                  amount: %Selection{associations: %{product_service: %Selection{}}}
+                }
+              }
+            }
+          }
+        }
+      }
+
+      enriched = Enrich.run(row, [product], Context.new(selection: selection))
+
+      assert_received {:loaded, ids, _}
+      assert Enum.sort(ids) == [5, 6]
+
+      assert [%{line: one}, %{lines: [two, none]}, %{line: nil}] = enriched.provisions
+      assert one.amount.product_service.id == 5
+      assert two.amount.product_service.id == 6
+      assert none.amount.product_service == nil
+    end
+
+    test "skip when no step the path names is selected" do
+      selection = %Selection{
+        associations: %{provisions: %Selection{fields: MapSet.new([:id])}}
+      }
+
+      row = %{provisions: [%{points: [%{place_id: 1}]}]}
+      Enrich.run(row, [@place], Context.new(selection: selection))
+
+      refute_received {:loaded, _, _}
+    end
+  end
+
+  test "a key holding a list of ids gets the list of their values, in order" do
+    musicians = %{
+      path: [:provisions],
+      key: :musician_person_ids,
+      into: :musicians,
+      with: {:query, FakeRepo, FakeQuery}
+    }
+
+    row = %{provisions: [%{musician_person_ids: [3, 1]}, %{musician_person_ids: [1]}, %{}]}
+
+    enriched = Enrich.run(row, [musicians], Context.new([]))
+
+    assert_received {:query_loaded, ids, _}
+    assert Enum.sort(ids) == [1, 3]
+
+    assert [%{musicians: [three, one]}, %{musicians: [one_again]}, %{musicians: nil}] =
+             enriched.provisions
+
+    assert {three.id, one.id, one_again.id} == {3, 1, 1}
+  end
+
+  test "reaches a rest: association's own fields once mapped, as the runner orders it" do
+    mappings =
+      Dobro.Infra.Data.Mappings.normalize(
+        associations: [provisions: {:ordered, :provisions, rest: {:in, :details}}]
+      )
+
+    # A provision row as read: its own fields in its `details` jsonb.
+    row = %{
+      id: 1,
+      provisions: [
+        %{
+          id: "p1",
+          provision_type: "coffin",
+          details: %{"coffin" => %{"amount" => %{"product_service_id" => 8}}}
+        }
+      ]
+    }
+
+    product = %{
+      path: [:provisions, [:coffin, :accessories], :amount],
+      key: :product_service_id,
+      into: :product_service,
+      with: {Loader, :load}
+    }
+
+    # The selection names the result's fields, not the `details` container.
+    selection = %Selection{
+      associations: %{
+        provisions: %Selection{
+          associations: %{
+            coffin: %Selection{
+              associations: %{amount: %Selection{associations: %{product_service: %Selection{}}}}
+            }
+          }
+        }
+      }
+    }
+
+    enriched =
+      row
+      |> Dobro.Infra.Data.Mappings.apply_to_result(mappings)
+      |> Enrich.run([product], Context.new(selection: selection))
+
+    assert_received {:loaded, [8], _}
+    assert [%{coffin: %{amount: %{product_service: %{id: 8}}}}] = enriched.provisions
+  end
+
+  defmodule Partial do
+    def load(ids, _context), do: ids |> Enum.reject(&(&1 == 99)) |> Map.new(&{&1, %{id: &1}})
+  end
+
+  test "a list key leaves out ids that have no value" do
+    enrich = %{path: [:row], key: :ids, into: :people, with: {Partial, :load}}
+    enriched = Enrich.run(%{row: %{ids: [2, 99, 1]}}, [enrich], Context.new([]))
+
+    assert enriched.row.people == [%{id: 2}, %{id: 1}]
   end
 end

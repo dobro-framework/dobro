@@ -408,9 +408,13 @@ defmodule Dobro.Infra.Data.Query.Compiler do
     {[path], opts}
   end
 
+  # A path is a list of steps; a step is a field, or a list of fields (the
+  # nodes under any of them).
   defp parse_enrich_args!([path, opts]) when is_list(path) and is_list(opts) do
-    unless Enum.all?(path, &is_atom/1) and path != [] do
-      raise ArgumentError, "enrich path must be a non-empty list of atoms, got: #{inspect(path)}"
+    unless path != [] and Enum.all?(path, &enrich_step?/1) do
+      raise ArgumentError,
+            "enrich path must be a non-empty list of atoms (or lists of atoms), got: " <>
+              inspect(path)
     end
 
     {path, opts}
@@ -421,6 +425,13 @@ defmodule Dobro.Infra.Data.Query.Compiler do
           "enrich expects `enrich :field, key: ..., into: ..., with: {Mod, :fun}` " <>
             "or `from: {ReadRepo, QueryModule}`, got: #{Macro.to_string({:enrich, [], other})}"
   end
+
+  defp enrich_step?(step) when is_atom(step), do: true
+
+  defp enrich_step?(step) when is_list(step),
+    do: step != [] and Enum.all?(step, &is_atom/1)
+
+  defp enrich_step?(_step), do: false
 
   defp compile_enrich_loader!(opts, env) do
     with_opt = Keyword.get(opts, :with)

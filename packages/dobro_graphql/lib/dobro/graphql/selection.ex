@@ -101,20 +101,30 @@ defmodule Dobro.Graphql.Selection do
     key = normalize_key(name)
     nested = normalize_projection(selections, resolution)
     value = if nested == %{}, do: :leaf, else: nested
-    Map.put(acc, key, value)
+    put_field(acc, key, value)
   end
 
   defp normalize_field({key, []}, _resolution, acc) do
-    Map.put(acc, normalize_key(key), :leaf)
+    put_field(acc, normalize_key(key), :leaf)
   end
 
   defp normalize_field({key, nested}, resolution, acc) when is_list(nested) do
-    Map.put(acc, normalize_key(key), normalize_projection(nested, resolution))
+    put_field(acc, normalize_key(key), normalize_projection(nested, resolution))
   end
 
   defp normalize_field({key, _}, _resolution, acc) do
-    Map.put(acc, normalize_key(key), :leaf)
+    put_field(acc, normalize_key(key), :leaf)
   end
+
+  # A field selected again (e.g. by two members' fragments of a list of an
+  # interface) keeps everything each selection asked for.
+  defp put_field(acc, key, value), do: Map.update(acc, key, value, &merge_field(&1, value))
+
+  defp merge_field(%{} = left, %{} = right),
+    do: Map.merge(left, right, fn _key, l, r -> merge_field(l, r) end)
+
+  defp merge_field(%{} = nested, :leaf), do: nested
+  defp merge_field(_left, right), do: right
 
   # Absinthe.Resolution.project/1 expands fragments one layer deep. Nested field
   # selections still contain spreads/inlines, so expand them before normalizing.

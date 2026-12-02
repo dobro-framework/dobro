@@ -155,6 +155,16 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
         with: {Dobro.Infra.Data.Query.DefinitionTest.EnrichLoader, :load}
       )
     end
+
+    defquery GetItems, type: :one do
+      fields([:id, :name])
+
+      enrich([:provisions, [:line, :lines], :amount],
+        key: :product_service_id,
+        into: :product_service,
+        with: {Dobro.Infra.Data.Query.DefinitionTest.EnrichLoader, :load}
+      )
+    end
   end
 
   test "compiles enrich decls onto the query spec" do
@@ -166,6 +176,11 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
                with: {EnrichLoader, :load}
              }
            ] = EnrichRepo.GetItem.__spec__().enriches
+  end
+
+  test "compiles a path step naming several fields" do
+    assert [%{path: [:provisions, [:line, :lines], :amount], key: :product_service_id}] =
+             EnrichRepo.GetItems.__spec__().enriches
   end
 
   defmodule ComputedPort do

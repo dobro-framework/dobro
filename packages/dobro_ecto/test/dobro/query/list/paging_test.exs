@@ -24,4 +24,46 @@ defmodule Dobro.Query.List.PagingTest do
   test "keeps valid client values" do
     assert {3, 50} = List.page_params(%{page: 3, page_size: 50}, @spec_)
   end
+
+  defmodule CountingRepo do
+    def all(_query, _opts), do: [%{id: 1}]
+
+    def aggregate(_query, :count, _opts) do
+      send(self(), :counted)
+      1
+    end
+  end
+
+  describe "the total" do
+    import Ecto.Query
+
+    @counted %Spec{
+      module: nil,
+      type: :list,
+      schema: nil,
+      root_binding: :item,
+      fields: %{id: {:column, :item, :id}},
+      default_limit: 20,
+      max_limit: 500,
+      count: :exact
+    }
+
+    test "is counted when the query counts" do
+      query = from(i in "items", as: :item)
+
+      assert {:ok, %{meta: %{total_count: 1}}} =
+               List.run(query, %{}, @counted, repo: CountingRepo)
+
+      assert_received :counted
+    end
+
+    test "is not counted when the caller reads none" do
+      query = from(i in "items", as: :item)
+
+      assert {:ok, %{items: [%{id: 1}]}} =
+               List.run(query, %{}, @counted, repo: CountingRepo, count: :skip)
+
+      refute_received :counted
+    end
+  end
 end

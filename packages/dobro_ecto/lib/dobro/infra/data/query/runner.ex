@@ -9,24 +9,30 @@ defmodule Dobro.Infra.Data.Query.Runner do
   @doc """
   Runs `query_module` defined on `repo_module` with `args` and optional context.
 
-  Selection is read from `context.selection` when present.
+  Selection is read from `context.selection` when present. `opts` are for the
+  caller to say what it needs of a list: `count: :skip` when it reads no total
+  (an enrich loader), whatever the query's own `count`.
+
+  Enrich runs after mappings, so its paths and the selection both name the
+  result's fields (e.g. a `rest:` association's own fields, spread from their
+  container).
   """
-  @spec run(module(), module(), map(), term()) :: term()
-  def run(repo_module, query_module, args, context \\ nil) do
+  @spec run(module(), module(), map(), term(), keyword()) :: term()
+  def run(repo_module, query_module, args, context \\ nil, opts \\ []) do
     spec = read_rest_whole(query_module.__spec__(), repo_mappings(repo_module))
 
     result =
       case spec.type do
         :one -> One.run(repo_module, spec, args, context)
-        :list -> ListRunner.run(repo_module, spec, args, context)
+        :list -> ListRunner.run(repo_module, spec, args, context, opts)
         :exists -> Exists.run(repo_module, spec, args, context)
         :facet -> FacetRunner.run(repo_module, spec, args, context)
       end
 
     result
     |> apply_computed(spec, context)
-    |> apply_enrich(spec, context)
     |> apply_mappings(repo_module, spec.type)
+    |> apply_enrich(spec, context)
   end
 
   # A `rest:` association's rows hold their fields in a container, and each

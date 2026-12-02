@@ -1,15 +1,16 @@
 defmodule Dobro.Infra.Data.Query.Enrich do
   @moduledoc false
 
-  alias Dobro.App.Selection
+  alias Dobro.App.{ExecutionContext, Selection}
   alias Dobro.Infra.Data.Query.Helpers
+  alias Dobro.Infra.Data.ReadRepo.Context, as: RepoContext
 
   @type loader ::
           {module(), atom()}
           | {:query, repo :: module(), query_module :: module()}
 
   @type enrich_spec :: %{
-          required(:path) => [atom()],
+          required(:path) => [atom() | [atom()]],
           required(:key) => atom(),
           required(:into) => atom(),
           required(:with) => loader()
@@ -18,14 +19,22 @@ defmodule Dobro.Infra.Data.Query.Enrich do
   @doc """
   Batch-enriches query results by foreign key.
 
-  Collects `key` values under each enrich `path` (map or list of maps), calls each
-  distinct loader once, then puts results under `into`.
+  Collects `key` values under each enrich `path`, calls each distinct loader
+  once, then puts results under `into`.
+
+  A path walks maps and lists at any depth: `[:provisions, :points]` reaches
+  every point of every provision. A step may name several fields
+  (`[:provisions, [:line, :lines], :amount]`): the nodes under any of them. A
+  `key` holding a list of ids (`musician_person_ids`) puts the list of their
+  values under `into`, in the ids' order, without ids that have none.
 
   Loaders:
 
   - `{module, fun}` — `fun(ids, context)` returns `%{id => value}`
-  - `{:query, repo, query_module}` — runs `repo.run(query_module, %{ids: ids, query: ...}, context)`
-    and indexes `%{items: items}` (or `:entries`) by `:id`
+  - `{:query, repo, query_module}` — runs `repo.run(query_module, %{ids: ids, query: ...},
+    context, count: :skip)` and indexes `%{items: items}` (or `:entries`) by `:id`. It is
+    called as a loader: no count, and without the read's selection, so every field the
+    query declares is loaded.
   """
   @spec run(term(), [enrich_spec()], term()) :: term()
   def run(result, [], _context), do: result
@@ -68,97 +77,86 @@ defmodule Dobro.Infra.Data.Query.Enrich do
   defp selected?(_enrich, nil), do: true
 
   defp selected?(%{path: path, into: into}, %Selection{} = selection) do
-    case walk_selection(selection, path) do
+    selection
+    |> walk_selection(path)
+    |> Enum.any?(fn
       :field_selected ->
         true
 
       %Selection{} = nested ->
         Map.has_key?(nested.associations, into) or MapSet.member?(nested.fields, into)
-
-      nil ->
-        false
-    end
+    end)
   end
 
-  # Walk association path. A final segment present only in `fields` (e.g. list_of)
-  # returns `:field_selected` — nested `into` selection is not available.
-  defp walk_selection(selection, []), do: selection
+  # The selections the path reaches (a step naming several fields may reach
+  # several). A final step present only in `fields` (e.g. list_of) gives
+  # `:field_selected` — nested `into` selection is not available.
+  defp walk_selection(selection, []), do: [selection]
 
-  defp walk_selection(%Selection{associations: associations, fields: fields}, [name]) do
-    cond do
-      Map.has_key?(associations, name) -> Map.fetch!(associations, name)
-      MapSet.member?(fields, name) -> :field_selected
-      true -> nil
-    end
-  end
-
-  defp walk_selection(%Selection{associations: associations}, [name | rest]) do
-    case Map.get(associations, name) do
-      nil -> nil
-      nested -> walk_selection(nested, rest)
-    end
+  defp walk_selection(%Selection{associations: associations, fields: fields}, [step | rest]) do
+    step
+    |> List.wrap()
+    |> Enum.flat_map(fn name ->
+      cond do
+        Map.has_key?(associations, name) -> walk_selection(Map.fetch!(associations, name), rest)
+        rest == [] and MapSet.member?(fields, name) -> [:field_selected]
+        true -> []
+      end
+    end)
   end
 
   defp collect_ids(row, %{path: path, key: key}) do
     row
-    |> get_path(path)
-    |> nodes()
-    |> Enum.map(&get(&1, key))
+    |> nodes_at(path)
+    |> Enum.flat_map(&(&1 |> get(key) |> List.wrap()))
   end
 
   defp stitch(row, %{path: path, key: key, into: into}, options) do
-    update_path(row, path, fn value ->
-      value
-      |> nodes()
-      |> Enum.map(&attach_into(&1, key, into, options))
-      |> rewrap(value)
+    update_nodes(row, path, &attach_into(&1, key, into, options))
+  end
+
+  defp attach_into(map, key, into, options) do
+    map = atomize_string_keys(map)
+
+    case Map.get(map, key) do
+      ids when is_list(ids) ->
+        Map.put(map, into, ids |> Enum.map(&Map.get(options, &1)) |> Enum.reject(&is_nil/1))
+
+      id ->
+        Map.put(map, into, Map.get(options, id))
+    end
+  end
+
+  # The maps at the end of `path`, through maps and lists at any depth.
+  defp nodes_at(list, path) when is_list(list), do: Enum.flat_map(list, &nodes_at(&1, path))
+  defp nodes_at(map, []) when is_map(map), do: [map]
+
+  defp nodes_at(map, [step | rest]) when is_map(map) do
+    step
+    |> List.wrap()
+    |> Enum.flat_map(&nodes_at(get(map, &1), rest))
+  end
+
+  defp nodes_at(_other, _path), do: []
+
+  # Applies `fun` to each map at the end of `path`, keeping the shape around it.
+  defp update_nodes(list, path, fun) when is_list(list),
+    do: Enum.map(list, &update_nodes(&1, path, fun))
+
+  defp update_nodes(map, [], fun) when is_map(map), do: fun.(map)
+
+  defp update_nodes(map, [step | rest], fun) when is_map(map) do
+    step
+    |> List.wrap()
+    |> Enum.reduce(map, fn name, acc ->
+      case get(acc, name) do
+        nil -> acc
+        value -> Map.put(prefer_atom_key(acc, name), name, update_nodes(value, rest, fun))
+      end
     end)
   end
 
-  defp attach_into(nil, _key, _into, _options), do: nil
-
-  defp attach_into(map, key, into, options) when is_map(map) do
-    map = atomize_string_keys(map)
-    id = Map.get(map, key)
-    Map.put(map, into, Map.get(options, id))
-  end
-
-  defp attach_into(other, _key, _into, _options), do: other
-
-  defp nodes(nil), do: []
-  defp nodes(list) when is_list(list), do: list
-  defp nodes(map) when is_map(map), do: [map]
-  defp nodes(_), do: []
-
-  defp rewrap(nodes, original) when is_list(original), do: nodes
-  defp rewrap([], _original), do: nil
-  defp rewrap([node], _original), do: node
-  defp rewrap(nodes, _original), do: nodes
-
-  defp get_path(row, []), do: row
-
-  defp get_path(row, [name | rest]) when is_map(row) do
-    case get(row, name) do
-      nil -> nil
-      value -> get_path(value, rest)
-    end
-  end
-
-  defp get_path(_row, _path), do: nil
-
-  defp update_path(row, [], fun), do: fun.(row)
-
-  defp update_path(row, [name | rest], fun) when is_map(row) do
-    case get(row, name) do
-      nil ->
-        row
-
-      value ->
-        Map.put(prefer_atom_key(row, name), name, update_path(value, rest, fun))
-    end
-  end
-
-  defp update_path(row, _path, _fun), do: row
+  defp update_nodes(other, _path, _fun), do: other
 
   defp prefer_atom_key(map, key) when is_atom(key) do
     str = Atom.to_string(key)
@@ -209,12 +207,17 @@ defmodule Dobro.Infra.Data.Query.Enrich do
       query: %{page: 1, page_size: page_size}
     }
 
-    case repo.run(query_module, args, context) do
+    # A loader wants every option's declared fields, and never a count.
+    case repo.run(query_module, args, without_selection(context), count: :skip) do
       {:ok, %{items: items}} when is_list(items) -> index_by_id(items)
       {:ok, %{entries: entries}} when is_list(entries) -> index_by_id(entries)
       _ -> %{}
     end
   end
+
+  defp without_selection(%RepoContext{} = context), do: %{context | selection: nil}
+  defp without_selection(%ExecutionContext{} = context), do: %{context | selection: nil}
+  defp without_selection(context), do: context
 
   defp index_by_id(items) do
     Map.new(items, fn item ->
