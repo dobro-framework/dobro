@@ -46,6 +46,8 @@ Event delivery goes through four ports, configured per log (`config :dobro_runti
 
 The Postgres outbox reads in `(xid, position)` order, only from finished transactions. Never read the outboxes by `inserted_at` or by sequence alone: a late commit would be skipped. Cursor moves are compare-and-set, in the handler's transaction. A transport that can deliver an event twice needs an inbox for `:with_work` handlers.
 
+A projector's `{:error, reason}` keeps nothing: its update rolls back with its projection version, so delivery runs the event again and dead-letters it after its failures. Only an event already seen counts as done. A projector reports a failure this way rather than rescuing it into a partial read model.
+
 A new handler starts at the end of the outbox (`start: :end`); `start: :retained` replays what is kept. The outbox is a replay window, not a history: a projection that needs full history rebuilds from the aggregates or the event store. `concurrency:` is reserved for sharded delivery, which keeps order only per partition; the core transport supports `1`.
 
 A handler's `emit/3` adds a response signal for the caller (such as a sign-in for the web layer to turn into a cookie). Signals are not domain events: they are not versioned, stored or published, so never use them for a state change.

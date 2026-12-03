@@ -3,7 +3,8 @@ defmodule Dobro.App.Projector.ProjectionTransaction do
   Runs projection updates inside a database transaction.
 
   Tracks the last seen event number, then invokes the projector module. Treats
-  duplicate events as idempotent successes.
+  duplicate events as idempotent successes. A projector's error rolls the
+  whole update back, its version included, so delivery runs the event again.
 
   `project/1` may return deferred after-commit effects:
 
@@ -22,8 +23,8 @@ defmodule Dobro.App.Projector.ProjectionTransaction do
   Projects `event` with `module`, recording version metadata in `projection_version`.
 
   Returns `{:ok, {:ok, effects}}` on success, `{:ok, {:error, :already_seen_event}}`
-  when the event was already projected, or `{:error, reason}` when the transaction
-  fails.
+  when the event was already projected, or `{:error, reason}` when the projector
+  or the transaction fails (nothing is kept).
   """
   def run(
         module,
@@ -36,8 +37,18 @@ defmodule Dobro.App.Projector.ProjectionTransaction do
     Dobro.Infra.Repo.transaction(
       fn ->
         with {:ok, _} <-
-               track_projection_version(projection_version, update_projection_version, prefix) do
-          project_event(module, event)
+               track_projection_version(projection_version, update_projection_version, prefix),
+             {:ok, effects} <- project_event(module, event) do
+          {:ok, effects}
+        else
+          # Seen before: nothing was written, and the event is done.
+          {:error, :already_seen_event} = seen ->
+            seen
+
+          # A failed projection keeps nothing, its version included, so
+          # delivery runs it again (and dead-letters it after its failures).
+          {:error, reason} ->
+            Dobro.Infra.Repo.rollback(reason)
         end
       end,
       opts
