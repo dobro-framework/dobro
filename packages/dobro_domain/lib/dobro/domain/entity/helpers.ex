@@ -97,4 +97,45 @@ defmodule Dobro.Domain.Entity.Helpers do
   def identity(%{__struct__: mod} = entity) do
     Map.fetch!(entity, mod.__identity_field__())
   end
+
+  @doc false
+  # Ids for an entity and the entities nested in it: `:missing` fills those
+  # without one, `:all` replaces every one.
+  def number(nil, _mode), do: nil
+  def number(entities, mode) when is_list(entities), do: Enum.map(entities, &number(&1, mode))
+
+  def number(%module{} = entity, mode) do
+    entity = put_identity(entity, module, mode)
+
+    Enum.reduce(module.__schema__(), entity, fn {field, {type, _opts}}, entity ->
+      if entity_type?(type) do
+        Map.update!(entity, field, &number(&1, mode))
+      else
+        entity
+      end
+    end)
+  end
+
+  defp put_identity(entity, module, mode) do
+    identity = module.__identity_field__()
+
+    case module.__schema__(identity) do
+      {:uuid, _opts} ->
+        if mode == :all or is_nil(Map.get(entity, identity)),
+          do: Map.put(entity, identity, Dobro.Domain.Id.generate()),
+          else: entity
+
+      _ ->
+        entity
+    end
+  end
+
+  defp entity_type?(%Dobro.Schema.ListOf{of_type: type}), do: entity_type?(type)
+  defp entity_type?(%Dobro.Schema.NonNull{of_type: type}), do: entity_type?(type)
+
+  defp entity_type?(type) when is_atom(type) and not is_nil(type) do
+    Code.ensure_loaded?(type) and function_exported?(type, :__identity_field__, 0)
+  end
+
+  defp entity_type?(_type), do: false
 end

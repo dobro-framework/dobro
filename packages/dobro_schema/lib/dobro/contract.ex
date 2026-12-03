@@ -34,8 +34,8 @@ defmodule Dobro.Contract do
       import Dobro.Contract
       # Include schema/1-2 so a later import does not replace `use Dobro.Schema`.
       import Dobro.Schema, only: [defschema: 1, defschema: 2, defschema: 3, schema: 1, schema: 2]
-      import Dobro.Schema.OneOf, only: [defoneof: 3]
-      import Dobro.Schema.OneOfBy, only: [defoneof_by: 3]
+      import Dobro.Schema.OneOf, only: [defoneof: 2, defoneof: 3]
+      import Dobro.Schema.OneOfBy, only: [defoneof_by: 2, defoneof_by: 3]
 
       Module.register_attribute(unquote(mod), :contracts, accumulate: true)
       Dobro.Schema.ensure_pending_fields_attr!(unquote(mod))

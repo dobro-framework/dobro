@@ -19,43 +19,43 @@ defmodule Dobro.Domain.EntityOneOfTest do
     end
   end
 
-  # Each member fixes its own type, so its input need not name it.
+  use Dobro.Enum
+
+  defenum ProvisionType do
+    value :coffin
+    value :flowers
+  end
+
+  # Declared before its members, which receive its shared fields; each
+  # member's tag is its type's default, so its input need not name it.
+  defoneof Provision,
+    tag: :provision_type,
+    types: [coffin: CoffinProvision, flowers: FlowersProvision] do
+    shared do
+      field :id, :uuid
+      field :provision_type, Dobro.Domain.EntityOneOfTest.ProvisionType, immutable: true
+      field :notes, :string
+    end
+  end
+
   defmodule CoffinProvision do
     use Dobro.Domain.Entity
 
-    schema do
-      field :id, :uuid
-      field :provision_type, :string, default: "coffin"
+    schema implements: Provision do
       field :coffin, AmountLine
-      field :notes, :string
     end
   end
 
   defmodule FlowersProvision do
     use Dobro.Domain.Entity
 
-    schema do
-      field :id, :uuid
-      field :provision_type, :string, default: "flowers"
+    schema implements: Provision do
       field :family_only, :boolean
       field :lines, list_of(AmountLine), default: []
-      field :notes, :string
     end
 
     definvariant family_only_set(%{family_only: nil}), do: {:error, :family_only_required}
     definvariant family_only_set(_), do: :ok
-  end
-
-  defoneof Provision,
-    types: [CoffinProvision, FlowersProvision],
-    shared: [:id, :provision_type, :notes] do
-    def discr(%{provision_type: type}), do: by_type(type)
-    def discr(%{"provision_type" => type}), do: by_type(type)
-    def discr(_), do: nil
-
-    defp by_type("coffin"), do: CoffinProvision
-    defp by_type("flowers"), do: FlowersProvision
-    defp by_type(_), do: nil
   end
 
   defmodule Plan do
@@ -79,11 +79,11 @@ defmodule Dobro.Domain.EntityOneOfTest do
 
       assert %CoffinProvision{
                id: @coffin_id,
-               provision_type: "coffin",
+               provision_type: :coffin,
                coffin: %AmountLine{id: @line_id, value: 10}
              } = coffin
 
-      assert %FlowersProvision{provision_type: "flowers", family_only: true, notes: "Lilies"} =
+      assert %FlowersProvision{provision_type: :flowers, family_only: true, notes: "Lilies"} =
                flowers
     end
 
@@ -128,11 +128,25 @@ defmodule Dobro.Domain.EntityOneOfTest do
 
       dumped = DTO.to_dto(plan.provisions)
 
-      assert [%{provision_type: "flowers", lines: [%{value: 3}]} = row] = dumped
+      assert [%{provision_type: :flowers, lines: [%{value: 3}]} = row] = dumped
       refute is_struct(row)
 
       assert {:ok, plan.provisions} ==
                DomainValue.load(dumped, Dobro.Schema.ListOf.new(Provision))
+    end
+  end
+
+  describe "implements" do
+    test "an entity member's identity is the oneof's id, not injected again" do
+      assert CoffinProvision.__identity_field__() == :id
+      assert {:uuid, []} = CoffinProvision.__schema__(:id)
+      assert Enum.count(CoffinProvision.__schema__(), &match?({:id, _}, &1)) == 1
+      assert CoffinProvision.__implements__() == [Provision]
+    end
+
+    test "the oneof tells its members apart by their tag" do
+      assert Provision.discr(%{"provision_type" => "coffin"}) == CoffinProvision
+      assert Provision.resolve(:flowers) == FlowersProvision
     end
   end
 end

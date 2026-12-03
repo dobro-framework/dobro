@@ -14,8 +14,11 @@ locals_without_parens = [
   non_null: 1,
   one_of: 2,
   one_of_input: 1,
+  defoneof: 2,
   defoneof: 3,
+  defoneof_by: 2,
   defoneof_by: 3,
+  shared: 1,
 
   # Enums
   defenum: 2,

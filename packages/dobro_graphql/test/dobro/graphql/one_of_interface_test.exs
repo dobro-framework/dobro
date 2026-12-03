@@ -12,13 +12,25 @@ defmodule Dobro.Graphql.OneOfInterfaceTest do
     end
   end
 
+  defoneof Provision, types: [Coffin, Flowers] do
+    shared do
+      field(:id, :uuid, required: true)
+      field(:kind, :string)
+      field(:lines, list_of(non_null(Dobro.Graphql.OneOfInterfaceTest.Line)))
+    end
+
+    # Its members are declared after it, so the block names them in full.
+    alias Dobro.Graphql.OneOfInterfaceTest.{Coffin, Flowers}
+
+    def discr(%{kind: "coffin"}), do: Coffin
+    def discr(%{kind: "flowers"}), do: Flowers
+    def discr(_), do: nil
+  end
+
   defmodule Coffin do
     use Dobro.Schema
 
-    schema do
-      field(:id, :uuid, required: true)
-      field(:kind, :string)
-      field(:lines, list_of(non_null(Line)))
+    schema implements: Provision do
       field(:size, :integer)
     end
   end
@@ -26,18 +38,9 @@ defmodule Dobro.Graphql.OneOfInterfaceTest do
   defmodule Flowers do
     use Dobro.Schema
 
-    schema do
-      field(:id, :uuid, required: true)
-      field(:kind, :string)
-      field(:lines, list_of(non_null(Line)))
+    schema implements: Provision do
       field(:family_only, :boolean)
     end
-  end
-
-  defoneof Provision, types: [Coffin, Flowers], shared: [:id, :kind, :lines] do
-    def discr(%{kind: "coffin"}), do: Coffin
-    def discr(%{kind: "flowers"}), do: Flowers
-    def discr(_), do: nil
   end
 
   defmodule Inputs.Coffin do

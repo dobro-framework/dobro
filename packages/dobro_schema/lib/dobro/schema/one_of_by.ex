@@ -6,16 +6,29 @@ defmodule Dobro.Schema.OneOfBy do
   resolves the member from a controller field on the parent map:
 
       defoneof_by ActionParams,
+        types: [
+          create_resource: CreateResourceParams,
+          send_notification: SendNotificationParams
+        ],
+        by: :action
+
+      field :action, ActionKind, required: true
+      field :params, ActionParams
+
+  Each member is named by its controller value, and `resolve/1` is generated:
+  it takes the value as an atom or its name. `others: :none` resolves a value
+  not listed to `:none` (a known value with no member) instead of nil.
+
+  With a plain list of members, the block defines `resolve/1` itself:
+
+      defoneof_by ActionParams,
         types: [CreateResourceParams, SendNotificationParams],
         by: :action do
         def resolve(:create_resource), do: CreateResourceParams
         def resolve(:send_notification), do: SendNotificationParams
       end
 
-      field :action, ActionKind, required: true
-      field :params, ActionParams
-
-  The module body must define `resolve/1`. Transports may still encode the
+  Transports may still encode the
   payload as an exclusive-key map (e.g. GraphQL `@oneOf`); that encoding is
   mechanical — membership is decided by the controller field.
 
@@ -49,36 +62,48 @@ defmodule Dobro.Schema.OneOfBy do
   end
 
   @doc """
-  When used without options, imports `defoneof_by/3`.
+  When used without options, imports `defoneof_by/2` and `defoneof_by/3`.
 
-  When used with `:types`, `:by`, and `:resolve`, configures the current module
-  as a OneOfBy.
+  When used with `:types` and `:by`, configures the current module as a
+  OneOfBy. With keyword types (`[create_resource: CreateResourceParams]`),
+  `resolve/1` is generated: the member for a controller value (an atom or its
+  name), `others:` for a value not listed (nil, or `:none` for values without
+  a member). With a plain list, `:resolve` names it.
   """
   defmacro __using__(opts) do
     if opts == [] do
       quote do
-        import Dobro.Schema.OneOfBy, only: [defoneof_by: 3]
+        import Dobro.Schema.OneOfBy, only: [defoneof_by: 2, defoneof_by: 3]
       end
     else
       types = Keyword.fetch!(opts, :types)
       by = Keyword.fetch!(opts, :by)
-      resolve = Keyword.fetch!(opts, :resolve)
-
-      unless is_list(types) and types != [] do
-        raise ArgumentError, "Dobro.Schema.OneOfBy requires a non-empty :types list"
-      end
+      resolve = Keyword.get(opts, :resolve)
+      others = Keyword.get(opts, :others)
 
       unless is_atom(by) do
         raise ArgumentError, "Dobro.Schema.OneOfBy requires :by to be an atom field name"
       end
 
+      unless others in [nil, :none] do
+        raise ArgumentError, "Dobro.Schema.OneOfBy :others is nil or :none"
+      end
+
       quote do
-        @dobro_one_of_by_types unquote(types)
+        @dobro_one_of_by_tags Dobro.Schema.OneOf.__tags__(unquote(types), nil)
+        @dobro_one_of_by_types Dobro.Schema.OneOf.__types__(unquote(types))
         @dobro_one_of_by_controller unquote(by)
-        @dobro_one_of_by_resolve unquote(resolve)
+        @dobro_one_of_by_resolve Dobro.Schema.OneOfBy.__resolve__(
+                                   @dobro_one_of_by_tags,
+                                   unquote(resolve),
+                                   &__MODULE__.resolve/1
+                                 )
 
         @doc false
         def __one_of_by_types__, do: @dobro_one_of_by_types
+
+        @doc false
+        def __one_of_by_tags__, do: @dobro_one_of_by_tags
 
         @doc false
         def __one_of_by_controller__, do: @dobro_one_of_by_controller
@@ -106,17 +131,54 @@ defmodule Dobro.Schema.OneOfBy do
           type = @dobro_one_of_by_resolve.(controller_value)
           if type in @dobro_one_of_by_types, do: type, else: nil
         end
+
+        if @dobro_one_of_by_tags != [] do
+          @doc """
+          The member for a controller value (an atom or its name), `#{inspect(unquote(others))}`
+          for one not listed, or nil for none.
+          """
+          def resolve(nil), do: nil
+
+          def resolve(value) do
+            Dobro.Schema.OneOf.member_for_tag(@dobro_one_of_by_tags, value) || unquote(others)
+          end
+        end
       end
     end
+  end
+
+  @doc false
+  # Keyword types generate `resolve/1`; a plain list names it.
+  def __resolve__([], nil, _generated) do
+    raise ArgumentError,
+          "Dobro.Schema.OneOfBy names its members by controller value " <>
+            "(types: [value: Member, …]) or takes :resolve"
+  end
+
+  def __resolve__([], resolve, _generated), do: resolve
+  def __resolve__(_tags, nil, generated), do: generated
+
+  def __resolve__(_tags, _resolve, _generated) do
+    raise ArgumentError,
+          "Dobro.Schema.OneOfBy with keyword types generates resolve/1; drop :resolve"
   end
 
   @doc """
   Defines a named OneOfBy module.
 
-  The `do` block must define `resolve/1`. Additional functions (`cast/1`, `dump/1`,
-  etc.) may be declared in the same block.
+  With keyword types, `resolve/1` is generated and the block is optional;
+  otherwise the block must define `resolve/1`. Additional functions (`cast/1`,
+  `dump/1`, etc.) may be declared in the same block.
   """
+  defmacro defoneof_by(module_name, opts) do
+    build_defoneof_by(module_name, opts, nil)
+  end
+
   defmacro defoneof_by(module_name, opts, do: block) do
+    build_defoneof_by(module_name, opts, block)
+  end
+
+  defp build_defoneof_by(module_name, opts, block) do
     types = Keyword.fetch!(opts, :types)
     by = Keyword.fetch!(opts, :by)
 
@@ -128,12 +190,14 @@ defmodule Dobro.Schema.OneOfBy do
       raise ArgumentError, "defoneof_by requires :by to be an atom field name"
     end
 
+    keyword? = Enum.all?(types, &match?({tag, _} when is_atom(tag), &1))
+
+    use_opts =
+      if keyword?, do: opts, else: Keyword.put(opts, :resolve, quote(do: &__MODULE__.resolve/1))
+
     quote do
       defmodule unquote(module_name) do
-        use Dobro.Schema.OneOfBy,
-          types: unquote(types),
-          by: unquote(by),
-          resolve: &__MODULE__.resolve/1
+        use Dobro.Schema.OneOfBy, unquote(use_opts)
 
         unquote(block)
       end

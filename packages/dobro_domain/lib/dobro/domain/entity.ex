@@ -83,6 +83,21 @@ defmodule Dobro.Domain.Entity do
     BeforeCompile.quote(env.module)
   end
 
+  @doc """
+  The entity with an id for itself and every entity nested in it (in a
+  field holding an entity or a list of them) that has none, at any depth.
+  Only uuid identities are generated; an integer identity belongs to a
+  record owned elsewhere. An aggregate calls it when it builds the event
+  that adds or changes its children, so the event carries their ids.
+  """
+  def numbered(entity), do: Helpers.number(entity, :missing)
+
+  @doc """
+  The entity as a copy: a new id for itself and every entity nested in it,
+  whether it had one or not (uuid identities only).
+  """
+  def copied(entity), do: Helpers.number(entity, :all)
+
   defmodule SchemaMacros do
     @moduledoc false
 
@@ -97,7 +112,18 @@ defmodule Dobro.Domain.Entity do
           _ -> []
         end)
 
-      inject_identity? = identity_field not in field_names
+      # A oneof the entity implements may give it its identity.
+      implemented =
+        opts
+        |> Keyword.get(:implements)
+        |> List.wrap()
+        |> Enum.flat_map(fn one_of ->
+          one_of
+          |> Dobro.Schema.OneOf.resolve_one_of(__CALLER__)
+          |> Dobro.Schema.OneOf.implemented_field_names(__CALLER__)
+        end)
+
+      inject_identity? = identity_field not in (field_names ++ implemented)
 
       {extends, schema_opts} = Keyword.pop(opts, :extends)
 

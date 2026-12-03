@@ -130,8 +130,10 @@ defmodule Dobro.Schema do
 
   defmacro schema(opts \\ [], do: block) do
     {extends, opts} = Keyword.pop(opts, :extends)
+    {implements, opts} = Keyword.pop(opts, :implements)
     schema_defaults = Keyword.get(opts, :defaults, [])
     except = field_names_in(block)
+    {one_ofs, implemented} = implemented_fields(implements, __CALLER__, except)
 
     body =
       case extends do
@@ -145,6 +147,13 @@ defmodule Dobro.Schema do
             extend(unquote(parent_mod), except: unquote(except))
             unquote(block)
           end
+      end
+
+    body =
+      quote do
+        Module.put_attribute(__MODULE__, :dobro_implements, unquote(one_ofs))
+        unquote({:__block__, [], implemented})
+        unquote(body)
       end
 
     quote do
@@ -297,6 +306,42 @@ defmodule Dobro.Schema do
     end
   end
 
+  # The oneofs a schema implements, and the fields it receives from them,
+  # which its own block may not declare again.
+  defp implemented_fields(nil, _env, _declared), do: {[], []}
+
+  defp implemented_fields(implements, env, declared) do
+    member = env.module
+    one_ofs = implements |> List.wrap() |> Enum.map(&Dobro.Schema.OneOf.resolve_one_of(&1, env))
+
+    fields =
+      Enum.flat_map(one_ofs, &Dobro.Schema.OneOf.implemented_fields(&1, member, env))
+
+    for {:field, _, [name | _]} <- fields, name in declared do
+      raise ArgumentError,
+            "#{inspect(member)} declares #{inspect(name)}, which it receives from " <>
+              "the oneof it implements"
+    end
+
+    {one_ofs, fields}
+  end
+
+  @doc """
+  The fields of `module` that hold `type`, or a list or non-null of it (at
+  any depth), in declaration order.
+  """
+  def fields_of_type(module, type) do
+    module.__schema__()
+    |> Enum.reverse()
+    |> Enum.flat_map(fn {field, {field_type, _opts}} ->
+      if holds_type?(field_type, type), do: [field], else: []
+    end)
+  end
+
+  defp holds_type?(%Dobro.Schema.ListOf{of_type: of_type}, type), do: holds_type?(of_type, type)
+  defp holds_type?(%Dobro.Schema.NonNull{of_type: of_type}, type), do: holds_type?(of_type, type)
+  defp holds_type?(field_type, type), do: field_type == type
+
   defp build_defschema(module_name, block, env, opts) do
     {kind, opts} = Keyword.pop(opts, :kind, :schema)
     {schema_block, module_block} = split_schema_block(block)
@@ -306,7 +351,7 @@ defmodule Dobro.Schema do
     register_pending_fields!(
       env.module,
       full_name,
-      pending_field_asts(schema_block, schema_opts, env)
+      pending_field_asts(schema_block, schema_opts, full_name, env)
     )
 
     quote do
@@ -331,16 +376,28 @@ defmodule Dobro.Schema do
   defp rewrite_extends_opt(opts, env) do
     opts = Keyword.drop(opts, [:kind])
 
-    case Keyword.pop(opts, :extends) do
+    opts =
+      case Keyword.pop(opts, :extends) do
+        {nil, rest} ->
+          rest
+
+        {extends_ast, rest} ->
+          Keyword.put(rest, :extends, resolve_schema_module(extends_ast, env))
+      end
+
+    case Keyword.pop(opts, :implements) do
       {nil, rest} ->
         rest
 
-      {extends_ast, rest} ->
-        Keyword.put(rest, :extends, resolve_schema_module(extends_ast, env))
+      {implements, rest} ->
+        one_ofs =
+          implements |> List.wrap() |> Enum.map(&Dobro.Schema.OneOf.resolve_one_of(&1, env))
+
+        Keyword.put(rest, :implements, one_ofs)
     end
   end
 
-  defp pending_field_asts(schema_block, schema_opts, env) do
+  defp pending_field_asts(schema_block, schema_opts, member, env) do
     child = block_expressions(schema_block)
     except = field_names_in(schema_block)
 
@@ -358,7 +415,12 @@ defmodule Dobro.Schema do
           end)
       end
 
-    inherited ++ child
+    implemented =
+      schema_opts
+      |> Keyword.get(:implements, [])
+      |> Enum.flat_map(&Dobro.Schema.OneOf.implemented_fields(&1, member, env))
+
+    implemented ++ inherited ++ child
   end
 
   defp module_and_ancestors(nil), do: []
@@ -502,7 +564,9 @@ defmodule Dobro.Schema do
     end
   end
 
-  defmacro __before_compile__(_env) do
+  defmacro __before_compile__(env) do
+    implements = Module.get_attribute(env.module, :dobro_implements) || []
+
     quote do
       @type t :: %__MODULE__{}
 
@@ -510,6 +574,10 @@ defmodule Dobro.Schema do
       def __schema__(key) when is_atom(key), do: Keyword.get(__schema__(), key)
       def __schema__!(key) when is_atom(key), do: Keyword.fetch!(__schema__(), key)
       def __fields__, do: @fields
+
+      @doc false
+      # The oneofs whose shared fields this schema received (`implements:`).
+      def __implements__, do: unquote(implements)
 
       def type_for(field) do
         case Keyword.get(@schema, field, nil) do
