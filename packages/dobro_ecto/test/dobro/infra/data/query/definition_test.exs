@@ -156,6 +156,16 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       )
     end
 
+    defquery GetOwnOption, type: :one do
+      fields([:id, :tenant_id])
+
+      enrich(
+        key: :tenant_id,
+        into: :tenant,
+        with: {Dobro.Infra.Data.Query.DefinitionTest.EnrichLoader, :load}
+      )
+    end
+
     defquery GetItems, type: :one do
       fields([:id, :name])
 
@@ -176,6 +186,11 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
                with: {EnrichLoader, :load}
              }
            ] = EnrichRepo.GetItem.__spec__().enriches
+  end
+
+  test "compiles a key on the read's own row: no path" do
+    assert [%{path: [], key: :tenant_id, into: :tenant}] =
+             EnrichRepo.GetOwnOption.__spec__().enriches
   end
 
   test "compiles a path step naming several fields" do

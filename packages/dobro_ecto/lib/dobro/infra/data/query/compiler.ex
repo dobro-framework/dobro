@@ -404,6 +404,15 @@ defmodule Dobro.Infra.Data.Query.Compiler do
     }
   end
 
+  # A key on the read's own row: `enrich key: :branch_id, into: :branch, ...`.
+  defp parse_enrich_args!([opts]) when is_list(opts) and opts != [] do
+    if Keyword.keyword?(opts) do
+      {[], opts}
+    else
+      parse_enrich_args!({:invalid, opts})
+    end
+  end
+
   defp parse_enrich_args!([path, opts]) when is_atom(path) and is_list(opts) do
     {[path], opts}
   end

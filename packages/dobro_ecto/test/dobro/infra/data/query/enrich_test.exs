@@ -200,6 +200,40 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
     assert_received {:query_opts, [count: :skip]}
   end
 
+  describe "a key on the read's own row (path [])" do
+    @root [%{path: [], key: :branch_id, into: :branch, with: {Loader, :load}}]
+
+    test "names the row, and each row of a page in one load" do
+      assert %{branch_id: 5, branch: %{id: 5, name: "Name 5"}} =
+               Enrich.run(%{branch_id: 5}, @root, Context.new([]))
+
+      assert_received {:loaded, [5], _}
+
+      page = %{items: [%{branch_id: 1}, %{branch_id: 2}, %{branch_id: nil}], meta: %{}}
+      enriched = Enrich.run(page, @root, Context.new([]))
+
+      assert_received {:loaded, ids, _}
+      assert Enum.sort(ids) == [1, 2]
+      assert [%{branch: %{id: 1}}, %{branch: %{id: 2}}, third] = enriched.items
+      refute Map.get(third, :branch)
+    end
+
+    test "loads nothing unless the read selects it" do
+      unselected = %Selection{fields: MapSet.new([:branch_id])}
+      row = Enrich.run(%{branch_id: 5}, @root, Context.new(selection: unselected))
+      refute_received {:loaded, _, _}
+      refute Map.has_key?(row, :branch)
+
+      selected = %Selection{
+        fields: MapSet.new([:branch_id]),
+        associations: %{branch: %Selection{fields: MapSet.new([:id, :name])}}
+      }
+
+      Enrich.run(%{branch_id: 5}, @root, Context.new(selection: selected))
+      assert_received {:loaded, [5], _}
+    end
+  end
+
   describe "paths" do
     @place %{path: [:provisions, :points], key: :place_id, into: :place, with: {Loader, :load}}
 
