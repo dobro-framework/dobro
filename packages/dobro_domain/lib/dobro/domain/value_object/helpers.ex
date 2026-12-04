@@ -103,6 +103,7 @@ defmodule Dobro.Domain.ValueObject.Helpers do
   def equal?(%{__struct__: mod} = a, %{__struct__: mod} = b), do: value(a) == value(b)
 
   defp singular_value_object?(type) do
-    Code.ensure_loaded?(type) and function_exported?(type, :singular?, 0) and type.singular?()
+    Dobro.Schema.Modules.elixir?(type) and Code.ensure_loaded?(type) and
+      function_exported?(type, :singular?, 0) and type.singular?()
   end
 end

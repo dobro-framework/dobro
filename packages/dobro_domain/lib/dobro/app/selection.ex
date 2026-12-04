@@ -172,6 +172,6 @@ defmodule Dobro.App.Selection do
   defp unwrap_type(type), do: type
 
   defp enum_type?(type) do
-    match?({:module, _}, Code.ensure_loaded(type)) and Dobro.Enum.enum?(type)
+    Dobro.Enum.enum?(type)
   end
 end

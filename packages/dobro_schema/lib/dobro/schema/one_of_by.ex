@@ -206,7 +206,7 @@ defmodule Dobro.Schema.OneOfBy do
 
   @doc "True when `module` was defined with `use Dobro.Schema.OneOfBy` or `defoneof_by`."
   def one_of_by?(module) when is_atom(module) do
-    match?({:module, _}, Code.ensure_compiled(module)) and
+    Dobro.Schema.Modules.elixir?(module) and match?({:module, _}, Code.ensure_compiled(module)) and
       function_exported?(module, :__one_of_by_types__, 0)
   end
 

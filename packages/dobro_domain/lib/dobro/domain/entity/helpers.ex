@@ -134,7 +134,8 @@ defmodule Dobro.Domain.Entity.Helpers do
   defp entity_type?(%Dobro.Schema.NonNull{of_type: type}), do: entity_type?(type)
 
   defp entity_type?(type) when is_atom(type) and not is_nil(type) do
-    Code.ensure_loaded?(type) and function_exported?(type, :__identity_field__, 0)
+    Dobro.Schema.Modules.elixir?(type) and Code.ensure_loaded?(type) and
+      function_exported?(type, :__identity_field__, 0)
   end
 
   defp entity_type?(_type), do: false

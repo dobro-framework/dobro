@@ -27,7 +27,7 @@ defmodule Dobro.Enum do
   @doc "Returns true when `module` was defined with `defenum`."
   @spec enum?(term()) :: boolean()
   def enum?(module) when is_atom(module) do
-    match?({:module, _}, Code.ensure_compiled(module)) and
+    Dobro.Schema.Modules.elixir?(module) and match?({:module, _}, Code.ensure_compiled(module)) and
       function_exported?(module, :__enum__?, 0) and
       module.__enum__?()
   end

@@ -8,6 +8,7 @@ defmodule Dobro.State do
     FunctionRef,
     Input,
     ListOf,
+    Modules,
     NonNull,
     OneOf,
     OneOfBy,
@@ -566,7 +567,8 @@ defmodule Dobro.State do
   defp one_of_type?(_type), do: false
 
   defp one_of_input_module?(module) when is_atom(module) do
-    Code.ensure_loaded?(module) and function_exported?(module, :__one_of_input__, 0)
+    Modules.elixir?(module) and Code.ensure_loaded?(module) and
+      function_exported?(module, :__one_of_input__, 0)
   end
 
   defp cast_one_of_variant(type, value) when is_atom(type) do
@@ -758,7 +760,8 @@ defmodule Dobro.State do
   end
 
   defp singular_value_object?(type) do
-    Code.ensure_loaded?(type) and function_exported?(type, :singular?, 0) and type.singular?()
+    Modules.elixir?(type) and Code.ensure_loaded?(type) and
+      function_exported?(type, :singular?, 0) and type.singular?()
   end
 
   defp null_value?(nil), do: true
