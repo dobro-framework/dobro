@@ -18,6 +18,13 @@ defmodule Dobro.Domain.ValueObject do
   computed fields do not count, and validation is skipped for a blank value, so
   its required fields raise no error.
 
+  `prepare: :name` (or `{Module, :name}`) shapes the value object's own input
+  before it is cast, for a rule one field follows from others (a plan for the
+  purchaser covers the purchaser). The function takes the input, with its keys
+  read as the fields' atoms, and returns it; values are not cast yet, so it
+  reads them as a caller may send them. It runs in `new/1` only, after the
+  blank check, and never on `load/1`: stored values are kept as they are.
+
   See the [package README](readme.html) for examples.
   """
 
@@ -49,6 +56,13 @@ defmodule Dobro.Domain.ValueObject do
 
   defmacro __using__(opts) do
     blank_as_nil = Keyword.get(opts, :blank_as_nil, false)
+    prepare = opts |> Keyword.get(:prepare) |> expand_ref(__CALLER__)
+
+    if prepare && !Dobro.Schema.FunctionRef.valid?(prepare) do
+      raise ArgumentError,
+            "prepare: on a value object must be :name, {Module, :name} or " <>
+              "{Module, :name, args}, got: #{inspect(prepare)}"
+    end
 
     quote do
       use Invariants
@@ -76,8 +90,20 @@ defmodule Dobro.Domain.ValueObject do
 
       @doc false
       def __blank_as_nil__, do: unquote(blank_as_nil)
+
+      @doc false
+      def __prepare__, do: unquote(prepare)
     end
   end
+
+  # A `{Module, :name}` reference arrives as quoted code; read its module as
+  # the caller names it (`__MODULE__`, an alias).
+  defp expand_ref({module, name}, env), do: {Macro.expand(module, env), name}
+
+  defp expand_ref({:{}, _, [module, name, args]}, env),
+    do: {Macro.expand(module, env), name, args}
+
+  defp expand_ref(ref, _env), do: ref
 
   defmacro __before_compile__(env) do
     BeforeCompile.quote(env.module)

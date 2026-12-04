@@ -62,15 +62,18 @@ defmodule Dobro.Domain.ValueObject.Helpers do
 
   It starts from the fields' defaults, as a contract does, so validations and
   invariants see every field: one the input leaves out is its default (or nil).
-  A `blank_as_nil` value object answers `{:ok, nil}` for blank input.
+  A `blank_as_nil` value object answers `{:ok, nil}` for blank input; else
+  its `prepare:` shapes the input first.
   """
   def new(value_object_module, %{} = input) do
+    input = Input.normalize(input)
+
     if blank_input?(value_object_module, input) do
       {:ok, nil}
     else
       defaults = %State{value: Map.from_struct(struct(value_object_module))}
 
-      transition(value_object_module, input, defaults)
+      transition(value_object_module, prepare(value_object_module, input), defaults)
       |> assign_all()
       |> then(&cast(value_object_module, &1))
     end
@@ -106,6 +109,16 @@ defmodule Dobro.Domain.ValueObject.Helpers do
 
   @doc "Compares two value objects of the same type by their field maps."
   def equal?(%{__struct__: mod} = a, %{__struct__: mod} = b), do: value(a) == value(b)
+
+  defp prepare(value_object_module, input) do
+    case value_object_module.__prepare__() do
+      nil ->
+        input
+
+      ref ->
+        Dobro.Schema.FunctionRef.call(ref, value_object_module, [input], option: "prepare:")
+    end
+  end
 
   # Every field the input could set is blank, for a `blank_as_nil` value object.
   defp blank_input?(value_object_module, input) do

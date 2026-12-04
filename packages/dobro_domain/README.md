@@ -162,6 +162,36 @@ MyApp.Reminder.new(%{due_on: ~D[2026-12-04]})
 
 Validation runs only when some field is set; defaults and computed fields do not count.
 
+### A field that follows from others
+
+When one field follows from others whoever builds the value, declare
+`prepare:` and the value object shapes its own input before it is cast. The
+function takes the input (keys read as the fields' atoms, values not cast yet)
+and returns it. It runs in `new/1` after the blank check, never in `load/1`:
+
+```elixir
+defmodule MyApp.Coverage do
+  use Dobro.Domain.ValueObject, prepare: :cover_purchaser
+
+  schema do
+    field :plan_for, MyApp.PlanFor, default: :purchaser
+    field :purchaser_person_id, :id, required: true
+    field :covered_person_id, :id
+  end
+
+  # A plan for the purchaser covers the purchaser.
+  def cover_purchaser(input) do
+    if Map.get(input, :plan_for, :purchaser) in [nil, :purchaser, "purchaser"],
+      do: Map.put(input, :covered_person_id, Map.get(input, :purchaser_person_id)),
+      else: input
+  end
+end
+```
+
+A field's own `prepare:` (see `Dobro.Schema`) is the holder shaping a child; this is the
+value object shaping itself, so every contract and aggregate that holds it gets
+the rule.
+
 ### Invariants on value objects
 
 Value objects support the same `definvariant/2` macro as aggregates:
