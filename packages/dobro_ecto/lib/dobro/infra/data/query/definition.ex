@@ -75,20 +75,20 @@ defmodule Dobro.Infra.Data.Query.Definition do
 
   Batch enrichment (Dataloader-shaped, GraphQL-agnostic) attaches related values by FK:
 
-      enrich :next_of_kin,
-        key: :person_id,
-        into: :person,
-        from: {PersonShadowReadRepo, PersonShadowReadRepo.ListPersonOptions}
-
-      enrich :coverage,
-        key: :purchaser_person_id,
-        into: :purchaser_person,
-        with: {PersonShadow, :load_options}
-
       enrich :provisions,
         key: :place_id,
         into: :place,
         api: {MyApp.Places.Ports.PlacesApi, :list_place_options}
+
+      enrich :notes,
+        key: :template_id,
+        into: :template,
+        from: {NoteTemplateReadRepo, NoteTemplateReadRepo.ListNoteTemplateOptions}
+
+      enrich :coverage,
+        key: :purchaser_person_id,
+        into: :purchaser_person,
+        with: {PurchaserOptions, :load}
 
   Prefer `api: {Port, :route}` for a record another context owns: its API route
   takes `ids` and returns `%{items: [%{id: ...} | ...]}`, and runs as the system

@@ -8,10 +8,11 @@ defmodule Dobro.Infra.Data.Query.Join do
 
       join :tenant, type: :left do ...
 
-  Explicit joins (no Ecto association required):
+  Explicit joins (no Ecto association required), e.g. onto a shadow schema of
+  another context's table that a query searches or sorts by:
 
       join :covered_person,
-        schema: PersonShadowSchema,
+        schema: Shadow.PersonSchema,
         type: :left,
         prefix: :tenant,
         and_not_deleted: true,
