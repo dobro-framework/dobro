@@ -85,9 +85,17 @@ defmodule Dobro.Infra.Data.Query.Definition do
         into: :purchaser_person,
         with: {PersonShadow, :load_options}
 
-  Prefer `from: {ReadRepo, QueryModule}` when the loader is a list-by-ids defquery
-  (`args.ids` → `%{items: [%{id: ...} | ...]}`). `with: {Mod, :fun}` remains for
-  custom `fun(ids, context) :: %{id => value}` loaders. Multiple enrich decls that
+      enrich :provisions,
+        key: :place_id,
+        into: :place,
+        api: {MyApp.Places.Ports.PlacesApi, :list_place_options}
+
+  Prefer `api: {Port, :route}` for a record another context owns: its API route
+  takes `ids` and returns `%{items: [%{id: ...} | ...]}`, and runs as the system
+  actor, so the owner keeps how its records are named. Use `from: {ReadRepo,
+  QueryModule}` for a list-by-ids defquery of the context's own (`args.ids` →
+  `%{items: [%{id: ...} | ...]}`), and `with: {Mod, :fun}` for custom
+  `fun(ids, context) :: %{id => value}` loaders. Multiple enrich decls that
   share the same loader are coalesced into one call.
 
   Computed fields are built in Elixir from the declared fields they name in `from:`.

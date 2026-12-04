@@ -166,6 +166,12 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       )
     end
 
+    defquery GetApiOption, type: :one do
+      fields([:id, :tenant_id])
+
+      enrich(key: :tenant_id, into: :tenant, api: {Some.Ports.TenantsApi, :list_tenant_options})
+    end
+
     defquery GetItems, type: :one do
       fields([:id, :name])
 
@@ -191,6 +197,17 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
   test "compiles a key on the read's own row: no path" do
     assert [%{path: [], key: :tenant_id, into: :tenant}] =
              EnrichRepo.GetOwnOption.__spec__().enriches
+  end
+
+  test "compiles an api: loader onto the owner's port and route" do
+    assert [
+             %{
+               path: [],
+               key: :tenant_id,
+               with: {:api, Some.Ports.TenantsApi, :list_tenant_options}
+             }
+           ] =
+             EnrichRepo.GetApiOption.__spec__().enriches
   end
 
   test "compiles a path step naming several fields" do

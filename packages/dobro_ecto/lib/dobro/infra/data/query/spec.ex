@@ -74,6 +74,7 @@ defmodule Dobro.Infra.Data.Query.Spec do
   @type enrich_loader ::
           {module(), atom()}
           | {:query, repo :: module(), query_module :: module()}
+          | {:api, port :: module(), route :: atom()}
 
   @type enrich :: %{
           required(:path) => [atom() | [atom()]],

@@ -8,6 +8,7 @@ defmodule Dobro.Infra.Data.Query.Enrich do
   @type loader ::
           {module(), atom()}
           | {:query, repo :: module(), query_module :: module()}
+          | {:api, port :: module(), route :: atom()}
 
   @type enrich_spec :: %{
           required(:path) => [atom() | [atom()]],
@@ -30,6 +31,11 @@ defmodule Dobro.Infra.Data.Query.Enrich do
 
   Loaders:
 
+  - `{:api, port, route}` — the owning context's API, through its port: runs
+    `port.adapter().route(%{ids: ids}, ExecutionContext.system(tenant))` and indexes its
+    `%{items: items}` by `:id`. The system actor, as a name shows whatever the reader may
+    do in the owning context. A route called inside another reads whole results, so every
+    field its contract declares is loaded.
   - `{module, fun}` — `fun(ids, context)` returns `%{id => value}`
   - `{:query, repo, query_module}` — runs `repo.run(query_module, %{ids: ids, query: ...},
     context, count: :skip)` and indexes `%{items: items}` (or `:entries`) by `:id`. It is
@@ -199,6 +205,13 @@ defmodule Dobro.Infra.Data.Query.Enrich do
     apply(mod, fun, [ids, context])
   end
 
+  defp call_loader({:api, port, route}, ids, context) do
+    case apply(port.adapter(), route, [%{ids: ids}, ExecutionContext.system(tenant(context))]) do
+      {:ok, %{items: items}} when is_list(items) -> items |> Enum.map(&plain/1) |> index_by_id()
+      _ -> %{}
+    end
+  end
+
   defp call_loader({:query, repo, query_module}, ids, context) do
     page_size = max(length(ids), 1)
 
@@ -218,6 +231,13 @@ defmodule Dobro.Infra.Data.Query.Enrich do
   defp without_selection(%RepoContext{} = context), do: %{context | selection: nil}
   defp without_selection(%ExecutionContext{} = context), do: %{context | selection: nil}
   defp without_selection(context), do: context
+
+  defp tenant(%{tenant: tenant}), do: tenant
+  defp tenant(_context), do: nil
+
+  # An API's result is its contract's structs; a read's values are maps.
+  defp plain(%_{} = struct), do: Map.from_struct(struct)
+  defp plain(map), do: map
 
   defp index_by_id(items) do
     Map.new(items, fn item ->

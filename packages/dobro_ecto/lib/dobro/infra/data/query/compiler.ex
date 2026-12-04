@@ -431,8 +431,8 @@ defmodule Dobro.Infra.Data.Query.Compiler do
 
   defp parse_enrich_args!(other) do
     raise ArgumentError,
-          "enrich expects `enrich :field, key: ..., into: ..., with: {Mod, :fun}` " <>
-            "or `from: {ReadRepo, QueryModule}`, got: #{Macro.to_string({:enrich, [], other})}"
+          "enrich expects `enrich :field, key: ..., into: ..., api: {Port, :route}`, " <>
+            "`from: {ReadRepo, QueryModule}` or `with: {Mod, :fun}`, got: #{Macro.to_string({:enrich, [], other})}"
   end
 
   defp enrich_step?(step) when is_atom(step), do: true
@@ -443,21 +443,23 @@ defmodule Dobro.Infra.Data.Query.Compiler do
   defp enrich_step?(_step), do: false
 
   defp compile_enrich_loader!(opts, env) do
-    with_opt = Keyword.get(opts, :with)
-    from_opt = Keyword.get(opts, :from)
-
-    case {with_opt, from_opt} do
-      {nil, nil} ->
-        raise ArgumentError, "enrich requires with: {Mod, :fun} or from: {ReadRepo, QueryModule}"
-
-      {with_opt, nil} ->
+    case Keyword.take(opts, [:with, :from, :api]) do
+      [with: with_opt] ->
         compile_enrich_with!(with_opt, env)
 
-      {nil, from_opt} ->
+      [from: from_opt] ->
         compile_enrich_from!(from_opt, env)
 
-      {_, _} ->
-        raise ArgumentError, "enrich accepts only one of with: or from:, not both"
+      [api: api_opt] ->
+        compile_enrich_api!(api_opt, env)
+
+      [] ->
+        raise ArgumentError,
+              "enrich requires api: {Port, :route}, from: {ReadRepo, QueryModule} " <>
+                "or with: {Mod, :fun}"
+
+      _ ->
+        raise ArgumentError, "enrich accepts only one of api:, from: or with:"
     end
   end
 
@@ -481,6 +483,15 @@ defmodule Dobro.Infra.Data.Query.Compiler do
   defp compile_enrich_from!(other, _env) do
     raise ArgumentError,
           "enrich from: expects {ReadRepo, QueryModule}, got: #{inspect(other)}"
+  end
+
+  defp compile_enrich_api!({port, route}, env) when is_atom(route) do
+    {:api, Macro.expand(port, env), route}
+  end
+
+  defp compile_enrich_api!(other, _env) do
+    raise ArgumentError,
+          "enrich api: expects {Port, :route}, got: #{inspect(other)}"
   end
 
   defp finalize_enriches(config) do

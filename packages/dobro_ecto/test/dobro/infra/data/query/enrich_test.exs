@@ -200,6 +200,71 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
     assert_received {:query_opts, [count: :skip]}
   end
 
+  defmodule FakeOption do
+    defstruct [:id, :name]
+  end
+
+  defmodule FakeApi do
+    def list_person_options(%{ids: ids} = args, context) do
+      send(self(), {:api_loaded, args, context})
+      {:ok, %{meta: %{}, items: Enum.map(ids, &%FakeOption{id: &1, name: "A#{&1}"})}}
+    end
+  end
+
+  defmodule FakePort do
+    def adapter(_opts \\ []), do: FakeApi
+  end
+
+  describe "an api loader" do
+    test "calls the owner's route through its port, as the system actor in the read's tenant" do
+      enriches = [
+        %{
+          path: [:next_of_kin],
+          key: :person_id,
+          into: :person,
+          with: {:api, FakePort, :list_person_options}
+        }
+      ]
+
+      tenant = Dobro.App.Auth.TenantContext.new(id: 1)
+      row = %{next_of_kin: %{person_id: 7}}
+
+      enriched = Enrich.run(row, enriches, Context.new(tenant: tenant))
+
+      assert_received {:api_loaded, %{ids: [7]}, %Dobro.App.ExecutionContext{} = context}
+      assert context.tenant == tenant
+      assert %Dobro.App.Auth.SystemActor{} = context.auth_context.actor
+      assert context.selection == nil
+
+      # The contract's struct, as a plain map.
+      assert enriched.next_of_kin.person == %{id: 7, name: "A7"}
+    end
+
+    test "names nothing when the route fails" do
+      defmodule FailingApi do
+        def list_person_options(_args, _context), do: {:error, :not_authorized}
+      end
+
+      defmodule FailingPort do
+        def adapter(_opts \\ []), do: FailingApi
+      end
+
+      enriches = [
+        %{
+          path: [],
+          key: :person_id,
+          into: :person,
+          with: {:api, FailingPort, :list_person_options}
+        }
+      ]
+
+      assert Enrich.run(%{person_id: 7}, enriches, Context.new([])) == %{
+               person_id: 7,
+               person: nil
+             }
+    end
+  end
+
   describe "a key on the read's own row (path [])" do
     @root [%{path: [], key: :branch_id, into: :branch, with: {Loader, :load}}]
 
