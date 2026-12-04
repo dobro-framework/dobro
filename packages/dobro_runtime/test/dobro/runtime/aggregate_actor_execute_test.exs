@@ -85,6 +85,13 @@ defmodule Dobro.Runtime.AggregateActorExecuteTest do
     assert Process.alive?(pid)
   end
 
+  test "an actor stopped before the call reaches it says so: the command did not run" do
+    pid = actor(%{id: 5})
+    DynamicSupervisor.terminate_child(AggregateSupervisor, pid)
+
+    assert {:error, :actor_stopped} = run(pid, :save, :optional)
+  end
+
   test "a saved aggregate is given to every command" do
     pid = actor(@saved)
 

@@ -195,6 +195,10 @@ defmodule Dobro.Runtime.AggregateActor do
   required command is answered `not_found` and an optional one creates it
   (`aggregate_fn/1`). `commit_opts` go to `Dobro.App.Command.Commit.run/7`
   (e.g. `:actor`).
+
+  `{:error, :actor_stopped}` when the actor had stopped before the call
+  reached it (its idle timeout, a supervisor stopping it, a lookup that still
+  named it as it went): the command did not run, so it can be sent again.
   """
   def execute(
         name,
@@ -218,7 +222,7 @@ defmodule Dobro.Runtime.AggregateActor do
       {:error, error}
 
     :exit, {:noproc, _} ->
-      {:error, :aggregate_unavailable}
+      {:error, :actor_stopped}
   end
 
   @impl GenServer
