@@ -135,6 +135,33 @@ MyApp.EmailAddress.load("user@example.com")
 
 Use `new/1` at system boundaries (API input, command payloads) where validation must run.
 
+### A blank value is no value
+
+A form posts an optional section whether or not it was filled in. Declare
+`blank_as_nil: true` and `new/1` returns `{:ok, nil}` when every field is blank
+(left out, `nil`, `""`, `[]`, only spaces on a `trim: true` field, or a nested
+`blank_as_nil` value object that is blank), so the field holds nothing and
+`changed?` sees no change:
+
+```elixir
+defmodule MyApp.Reminder do
+  use Dobro.Domain.ValueObject, blank_as_nil: true
+
+  schema do
+    field :description, :string, required: true, trim: true
+    field :due_on, :date
+  end
+end
+
+MyApp.Reminder.new(%{description: " ", due_on: nil})
+#=> {:ok, nil}
+
+MyApp.Reminder.new(%{due_on: ~D[2026-12-04]})
+#=> {:error, [%Dobro.Error{reason: :required, path: :description, ...}]}
+```
+
+Validation runs only when some field is set; defaults and computed fields do not count.
+
 ### Invariants on value objects
 
 Value objects support the same `definvariant/2` macro as aggregates:

@@ -9,6 +9,15 @@ defmodule Dobro.Domain.ValueObject do
   - `load/1` — hydrate from persistence without validation
   - `value/1` — extract plain data for serialisation
 
+  `use Dobro.Domain.ValueObject, blank_as_nil: true` makes a value whose every
+  field is blank no value: `new/1` returns `{:ok, nil}` when each field the
+  input could set is left out, `nil`, `""`, `[]`, only spaces (on a `trim: true`
+  field), or a nested `blank_as_nil` value object that is itself blank. A form
+  that always posts an optional section then sets it to nothing, not to an
+  empty struct, so an aggregate's `changed?` sees no change. Defaults and
+  computed fields do not count, and validation is skipped for a blank value, so
+  its required fields raise no error.
+
   See the [package README](readme.html) for examples.
   """
 
@@ -38,7 +47,9 @@ defmodule Dobro.Domain.ValueObject do
   def value(vo) when is_struct(vo), do: ValueObjectValue.value(vo)
   def value(nil), do: nil
 
-  defmacro __using__(_opts) do
+  defmacro __using__(opts) do
+    blank_as_nil = Keyword.get(opts, :blank_as_nil, false)
+
     quote do
       use Invariants
       use Schema
@@ -62,6 +73,9 @@ defmodule Dobro.Domain.ValueObject do
 
       def singular?, do: false
       defoverridable singular?: 0
+
+      @doc false
+      def __blank_as_nil__, do: unquote(blank_as_nil)
     end
   end
 
