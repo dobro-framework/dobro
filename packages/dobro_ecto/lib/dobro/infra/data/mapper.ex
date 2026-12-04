@@ -117,9 +117,21 @@ defmodule Dobro.Infra.Data.Mapper do
       defp dump_struct_or_dto(value), do: DTO.to_dto(value)
 
       @doc """
-      Converts an aggregate to an Ecto changeset using the provided schema module.
+      Converts an aggregate to an Ecto changeset using the provided schema
+      module, refused when the schema's validation fails.
       """
       def to_changeset(aggregate, schema) do
+        aggregate
+        |> changeset_from_domain(schema)
+        |> checked_changeset()
+      end
+
+      @doc """
+      The aggregate's fields cast by the schema's `changeset/2`, with its
+      validation errors kept for `checked_changeset/1`, so a write repo can set
+      a field the aggregate does not hold (the owner) before it is checked.
+      """
+      def changeset_from_domain(aggregate, schema) do
         initial = %{version: aggregate.version || 0}
 
         fields =
@@ -137,19 +149,18 @@ defmodule Dobro.Infra.Data.Mapper do
 
         case fields do
           {:ok, fields} ->
-            apply_changeset(schema, fields)
+            schema.__struct__.changeset(schema, fields)
 
           {:error, error} ->
             raise "Could not build changeset: #{error}"
         end
       end
 
-      defp apply_changeset(schema, fields) do
-        case schema.__struct__.changeset(schema, fields) do
-          %{errors: []} = changeset -> {:ok, changeset}
-          changeset_with_errors -> {:error, errors_from_changeset(changeset_with_errors)}
-        end
-      end
+      @doc "The changeset, or the fields its validation refused."
+      def checked_changeset(%Ecto.Changeset{errors: []} = changeset), do: {:ok, changeset}
+
+      def checked_changeset(%Ecto.Changeset{} = changeset),
+        do: {:error, errors_from_changeset(changeset)}
 
       defp errors_from_changeset(%{errors: errors}) do
         Dobro.Error.new(
@@ -161,6 +172,7 @@ defmodule Dobro.Infra.Data.Mapper do
       defoverridable(
         to_domain: 2,
         to_changeset: 2,
+        changeset_from_domain: 2,
         get_from_dto: 2,
         put_in_dto: 3,
         get_from_domain: 2,

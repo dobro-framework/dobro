@@ -11,7 +11,8 @@ defmodule Dobro.Infra.Data.WriteRepo.Mappings do
   When `mappings:` is set, the write repo `use`s `Dobro.Infra.Data.Mapper` and
   defines field/association overrides on itself.
 
-  When only `mapper:` is set, imports that module's `to_domain/2` and `to_changeset/2`.
+  When only `mapper:` is set, imports that module's `to_domain/2`,
+  `changeset_from_domain/2` and `checked_changeset/1` (a `Dobro.Infra.Data.Mapper`).
   Otherwise imports `DefaultMapper`.
 
   Optional `preloads:` (list of assoc atoms) is merged with association mapping
@@ -43,7 +44,8 @@ defmodule Dobro.Infra.Data.WriteRepo.Mappings do
 
   defp import_mapper_ast(mapper_module) do
     quote do
-      import unquote(mapper_module), only: [to_domain: 2, to_changeset: 2]
+      import unquote(mapper_module),
+        only: [to_domain: 2, changeset_from_domain: 2, checked_changeset: 1]
     end
   end
 

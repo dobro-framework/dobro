@@ -214,14 +214,18 @@ defmodule Dobro.Infra.Data.WriteRepo do
       |> clear_field_error(:tenant_id)
     end
 
+    # A global row has no owner: a table that requires one still refuses it.
+    defp stamp_tenant_id(changeset, nil),
+      do: Ecto.Changeset.put_change(changeset, :tenant_id, nil)
+
     defp stamp_tenant_id(changeset, tenant_id) do
       changeset
       |> Ecto.Changeset.put_change(:tenant_id, tenant_id)
       |> clear_field_error(:tenant_id)
     end
 
-    # Domain aggregates do not carry tenant_id; schema validate_required may have
-    # failed before the stamp. Clear that error once the column is set from context.
+    # Domain aggregates do not carry tenant_id, so a schema that requires it
+    # refused the mapped changeset. Clear that error once the context sets it.
     defp clear_field_error(%Ecto.Changeset{} = changeset, field) do
       errors = Keyword.delete(changeset.errors, field)
       %{changeset | errors: errors, valid?: errors == []}

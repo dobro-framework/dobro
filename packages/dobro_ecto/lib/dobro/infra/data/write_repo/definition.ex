@@ -93,15 +93,25 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
     aggregate_module = Keyword.fetch!(opts, :aggregate)
 
     quote do
-      def to_changeset(%unquote(aggregate_module){} = aggregate) do
+      @doc """
+      The changeset a save writes: the aggregate's fields, then the tenant
+      strategy (which sets or keeps the owner), then the schema's validation,
+      so a schema may require the owner the aggregate does not hold.
+      """
+      def write_changeset(%unquote(aggregate_module){} = aggregate, schema, %Context{} = context) do
+        with {:ok, changeset} <-
+               apply_tenant_to_changeset(changeset_from_domain(aggregate, schema), context) do
+          checked_changeset(changeset)
+        end
+      end
+
+      defp new_schema(aggregate) do
         identity_attrs =
           Enum.map(unquote(aggregate_module).__identity_fields__(), fn field ->
             {field, Map.get(aggregate, field)}
           end)
 
-        schema = struct(unquote(schema_module), identity_attrs)
-
-        to_changeset(aggregate, schema)
+        struct(unquote(schema_module), identity_attrs)
       end
 
       def to_domain(schema) do
@@ -144,8 +154,7 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
   defp persistence_functions(_opts) do
     quote do
       def insert(%UnitOfWork{aggregate: aggregate}, %Context{} = context) do
-        with {:ok, %Ecto.Changeset{} = changeset} <- to_changeset(aggregate),
-             {:ok, changeset} <- apply_tenant_to_changeset(changeset, context),
+        with {:ok, changeset} <- write_changeset(aggregate, new_schema(aggregate), context),
              {:ok, opts} <- repo_opts(context),
              {:ok, schema} <- Repo.insert(changeset, opts) do
           schema
@@ -164,8 +173,7 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
             %UnitOfWork{aggregate: aggregate, schema: schema},
             %Context{} = context
           ) do
-        with {:ok, %Ecto.Changeset{} = changeset} <- to_changeset(aggregate, schema),
-             {:ok, changeset} <- apply_tenant_to_changeset(changeset, context),
+        with {:ok, changeset} <- write_changeset(aggregate, schema, context),
              {:ok, opts} <- repo_opts(context) do
           occ? =
             Map.has_key?(schema, :version) and is_integer(schema.version) and

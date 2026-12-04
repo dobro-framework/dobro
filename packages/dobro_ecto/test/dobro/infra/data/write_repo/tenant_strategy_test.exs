@@ -30,6 +30,31 @@ defmodule Dobro.Infra.Data.WriteRepo.TenantStrategyTest do
     end
   end
 
+  # A table that requires its owner, which the aggregate does not hold.
+  defmodule OwnedItemSchema do
+    use Ecto.Schema
+    import Ecto.Changeset
+
+    schema "owned_items" do
+      field(:name, :string)
+      field(:tenant_id, :integer)
+      field(:version, :integer, default: 0)
+    end
+
+    def changeset(struct, attrs) do
+      struct
+      |> cast(attrs, [:name, :tenant_id, :version])
+      |> validate_required([:name, :tenant_id])
+    end
+  end
+
+  defmodule OwnedItemWriteRepo do
+    use Dobro.Infra.Data.WriteRepo,
+      aggregate: Dobro.Infra.Data.WriteRepo.TenantStrategyTest.Item,
+      schema: Dobro.Infra.Data.WriteRepo.TenantStrategyTest.OwnedItemSchema,
+      tenant_strategy: :tenant_id
+  end
+
   defmodule NoTenantWriteRepo do
     use Dobro.Infra.Data.WriteRepo,
       aggregate: Item,
@@ -92,6 +117,40 @@ defmodule Dobro.Infra.Data.WriteRepo.TenantStrategyTest do
     assert stamped.valid?
     assert Ecto.Changeset.get_change(stamped, :tenant_id) == 7
     refute Keyword.has_key?(stamped.errors, :tenant_id)
+  end
+
+  test "a save stamps the owner before the schema checks it, so a schema may require one" do
+    context = Context.new(tenant: TenantContext.new(%{id: 42, identifier: "acme"}))
+    item = %Item{id: 1, name: "a", version: 1}
+
+    assert {:ok, changeset} =
+             OwnedItemWriteRepo.write_changeset(item, %OwnedItemSchema{}, context)
+
+    assert Ecto.Changeset.get_change(changeset, :tenant_id) == 42
+  end
+
+  test "a save still refuses what the schema requires and the owner does not give" do
+    tenant = Context.new(tenant: TenantContext.new(%{id: 42, identifier: "acme"}))
+    global = Context.new(tenant: GlobalContext.new())
+
+    assert {:error, %Error{reason: :changeset_errors, description: description}} =
+             OwnedItemWriteRepo.write_changeset(
+               %Item{id: 1, name: nil, version: 1},
+               %OwnedItemSchema{},
+               tenant
+             )
+
+    assert description =~ "name"
+    refute description =~ "tenant_id"
+
+    assert {:error, %Error{reason: :changeset_errors, description: description}} =
+             OwnedItemWriteRepo.write_changeset(
+               %Item{id: 1, name: "a", version: 1},
+               %OwnedItemSchema{},
+               global
+             )
+
+    assert description =~ "tenant_id"
   end
 
   test "TenantIdStrategy stamps a new row as global in a global context" do
