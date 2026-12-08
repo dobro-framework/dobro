@@ -8,6 +8,7 @@ defmodule Dobro.Infra.Data.Query.OneTest do
 
     schema "dobro_test_children" do
       field :parent_id, :integer
+      field :parent_type, :string
       field :position, :integer
       field :name, :string
     end
@@ -22,6 +23,14 @@ defmodule Dobro.Infra.Data.Query.OneTest do
         preload_order: [asc: :position]
 
       has_many :children, ChildSchema, foreign_key: :parent_id
+
+      has_many :typed_children, ChildSchema,
+        foreign_key: :parent_id,
+        where: [parent_type: "Parent", name: {:not, nil}]
+
+      has_many :listed_children, ChildSchema,
+        foreign_key: :parent_id,
+        where: [parent_type: {:in, ["Parent", "Other"]}, position: nil]
     end
   end
 
@@ -41,6 +50,25 @@ defmodule Dobro.Infra.Data.Query.OneTest do
 
     test "are unordered when the association names no order" do
       assert rows_query(:children).order_bys == []
+    end
+
+    test "are only those the association's where admits, as an Ecto preload's are" do
+      query = inspect(rows_query(:typed_children))
+
+      assert query =~ "c0.parent_id == ^7"
+      assert query =~ ~s(c0.parent_type == ^"Parent")
+      assert query =~ "not is_nil(c0.name)"
+    end
+
+    test "take where's in-lists and nils" do
+      query = inspect(rows_query(:listed_children))
+
+      assert query =~ ~s(c0.parent_type in ^["Parent", "Other"])
+      assert query =~ "is_nil(c0.position)"
+    end
+
+    test "are not filtered when the association has no where" do
+      refute inspect(rows_query(:children)) =~ "parent_type"
     end
   end
 end

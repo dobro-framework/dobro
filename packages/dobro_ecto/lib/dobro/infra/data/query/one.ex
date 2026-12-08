@@ -165,15 +165,39 @@ defmodule Dobro.Infra.Data.Query.One do
   end
 
   @doc false
-  # A parent's rows of a has-many association, in the association's
-  # `preload_order` as an Ecto preload reads them (e.g. a list by position).
+  # A parent's rows of a has-many association, as an Ecto preload reads them:
+  # only the rows its `where:` admits (e.g. a polymorphic owner's type), in its
+  # `preload_order` (e.g. a list by position).
   @spec has_rows_query(map(), Ecto.Association.Has.t(), term(), term(), term()) ::
           Ecto.Query.t()
   def has_rows_query(preload_spec, %Ecto.Association.Has{} = assoc, fk, selection, context) do
     preload_spec
     |> Helpers.assoc_preload_query(selection, context)
     |> where([row], field(row, ^assoc.related_key) == ^fk)
+    |> in_association_where(assoc.where)
     |> in_preload_order(assoc.preload_order)
+  end
+
+  defp in_association_where(query, conditions) when conditions in [nil, []], do: query
+
+  defp in_association_where(query, conditions) when is_list(conditions) do
+    Enum.reduce(conditions, query, fn
+      {name, nil}, query ->
+        where(query, [row], is_nil(field(row, ^name)))
+
+      {name, {:not, nil}}, query ->
+        where(query, [row], not is_nil(field(row, ^name)))
+
+      {name, {:in, values}}, query ->
+        where(query, [row], field(row, ^name) in ^values)
+
+      {name, condition}, _query when is_tuple(condition) ->
+        raise ArgumentError,
+              "unsupported association where condition #{inspect(condition)} on #{inspect(name)}"
+
+      {name, value}, query ->
+        where(query, [row], field(row, ^name) == ^value)
+    end)
   end
 
   defp in_preload_order(query, order) when order in [nil, []], do: query
