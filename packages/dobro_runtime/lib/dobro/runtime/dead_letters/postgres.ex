@@ -38,6 +38,18 @@ defmodule Dobro.Runtime.DeadLetters.Postgres do
   end
 
   @impl true
+  def delete(log, id, _opts) do
+    log_name = Subscription.log_name(log)
+
+    case IntegrationDeadLetterSchema
+         |> where([d], d.id == ^id and d.log == ^log_name)
+         |> Repo.delete_all() do
+      {1, _} -> :ok
+      {0, _} -> {:error, :not_found}
+    end
+  end
+
+  @impl true
   def prune(log, opts) do
     retention = Keyword.fetch!(opts, :retention)
     cutoff = DateTime.add(DateTime.utc_now(), -retention, :millisecond)

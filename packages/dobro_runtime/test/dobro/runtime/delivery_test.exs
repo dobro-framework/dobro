@@ -85,6 +85,38 @@ defmodule Dobro.Runtime.DeliveryTest do
     assert_received {:advanced, true}
   end
 
+  test "dead-lettering an event after its last failure says so as telemetry, without its payload" do
+    ref = :telemetry_test.attach_event_handlers(self(), [[:dobro, :events, :dead_lettered]])
+
+    assert {:dead_letter, :nope} =
+             Delivery.run(
+               subscription(WithWork),
+               message(%{test_pid: self(), fail: true}),
+               opts(record_failure: fn _ -> 5 end, max_failures: 5)
+             )
+
+    assert_received {[:dobro, :events, :dead_lettered], ^ref, %{count: 1}, metadata}
+
+    assert metadata == %{
+             log: :integration,
+             handler: "Elixir.Dobro.Runtime.DeliveryTest.WithWork",
+             event_id: "e1"
+           }
+  end
+
+  test "a failure short of the last records no dead letter and no telemetry" do
+    ref = :telemetry_test.attach_event_handlers(self(), [[:dobro, :events, :dead_lettered]])
+
+    assert {:error, :nope} =
+             Delivery.run(
+               subscription(WithWork),
+               message(%{test_pid: self(), fail: true}),
+               opts(record_failure: fn _ -> 4 end, max_failures: 5)
+             )
+
+    refute_received {[:dobro, :events, :dead_lettered], ^ref, _, _}
+  end
+
   test "a handler is :with_work unless it says otherwise" do
     assert Delivery.ack(WithWork) == :with_work
     assert Delivery.ack(AfterSuccess) == :after_success

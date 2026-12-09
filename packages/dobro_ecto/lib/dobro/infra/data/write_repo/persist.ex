@@ -57,6 +57,10 @@ defmodule Dobro.Infra.Data.WriteRepo.Persist do
 
   defp repo_error_to_error_struct(%Error{} = error), do: error
 
+  # A write repo's changeset errors, kept as they are: a unique constraint
+  # among them is how a create that lost a race on a natural key is retried.
+  defp repo_error_to_error_struct([%Error{} | _] = errors), do: errors
+
   defp repo_error_to_error_struct(error) when is_atom(error),
     do: Error.new(error)
 

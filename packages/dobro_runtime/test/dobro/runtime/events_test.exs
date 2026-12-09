@@ -289,6 +289,38 @@ defmodule Dobro.Runtime.EventsTest do
       assert %{outbox: 1} = Events.prune(:integration)
     end
 
+    test "discards one dead letter of a log, and only of that log" do
+      {2, rows} =
+        TestRepo.insert_all(
+          IntegrationDeadLetterSchema,
+          [
+            %{
+              handler_module: "H",
+              pattern: "p",
+              log: "integration",
+              event_id: "1",
+              inserted_at: DateTime.utc_now()
+            },
+            %{
+              handler_module: "H",
+              pattern: "p",
+              log: "domain",
+              event_id: "2",
+              inserted_at: DateTime.utc_now()
+            }
+          ],
+          returning: [:id]
+        )
+
+      [%{id: integration_id}, %{id: domain_id}] = rows
+
+      assert {:error, :not_found} = Events.discard_dead_letter(:domain, integration_id)
+      assert :ok = Events.discard_dead_letter(:integration, integration_id)
+      assert {:error, :not_found} = Events.discard_dead_letter(:integration, integration_id)
+
+      assert [%{id: ^domain_id}] = TestRepo.all(IntegrationDeadLetterSchema)
+    end
+
     test "reports counts as telemetry" do
       ref = :telemetry_test.attach_event_handlers(self(), [[:dobro, :events, :prune]])
       Events.prune(:domain)

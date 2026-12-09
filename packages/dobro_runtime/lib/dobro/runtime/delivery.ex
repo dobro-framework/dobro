@@ -128,9 +128,20 @@ defmodule Dobro.Runtime.Delivery do
              advance_or_rollback(advance)
              :ok
            end) do
-        {:ok, :ok} -> {:dead_letter, reason}
-        :stale -> :stale
-        {:error, error} -> {:error, error}
+        {:ok, :ok} ->
+          :telemetry.execute([:dobro, :events, :dead_lettered], %{count: 1}, %{
+            log: subscription.log,
+            handler: Subscription.handler_name(subscription),
+            event_id: message.event_id
+          })
+
+          {:dead_letter, reason}
+
+        :stale ->
+          :stale
+
+        {:error, error} ->
+          {:error, error}
       end
     else
       {:error, reason}

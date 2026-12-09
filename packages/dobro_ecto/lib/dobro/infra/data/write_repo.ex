@@ -81,7 +81,8 @@ defmodule Dobro.Infra.Data.WriteRepo do
       {interpolate(error), opts}
     end)
     |> Enum.flat_map(fn
-      {field, messages} when is_list(messages) ->
+      # A field's own messages; a child's (a has_many row's) are a map each.
+      {field, [{_message, _opts} | _] = messages} ->
         Enum.map(messages, fn {message, opts} ->
           Error.new(:invalid, path: field, description: message, context: constraint(opts))
         end)

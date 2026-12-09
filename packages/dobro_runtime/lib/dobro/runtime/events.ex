@@ -401,6 +401,19 @@ defmodule Dobro.Runtime.Events do
     counts
   end
 
+  @doc """
+  Discards one of `log`'s dead letters (a person decided it needs nothing
+  more). `{:error, :not_supported}` when the log's dead-letter port can't.
+  """
+  @spec discard_dead_letter(log(), term()) :: :ok | {:error, :not_found | :not_supported}
+  def discard_dead_letter(log, id) when log in @logs do
+    {dead_letters, dead_letter_opts} = config!(log).dead_letters
+
+    if function_exported?(dead_letters, :delete, 3),
+      do: dead_letters.delete(log, id, dead_letter_opts),
+      else: {:error, :not_supported}
+  end
+
   defp count({:ok, count}) when is_integer(count), do: count
   defp count(_), do: 0
 

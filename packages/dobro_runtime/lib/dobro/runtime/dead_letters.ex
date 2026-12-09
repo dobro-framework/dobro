@@ -5,6 +5,9 @@ defmodule Dobro.Runtime.DeadLetters do
 
   `record/4` receives the message read from the transport (`:event_id`,
   `:payload`) and runs in the same transaction as the cursor move.
+
+  `delete/3` removes one dead letter (a person has looked at it and decided
+  it needs nothing more); `{:error, :not_found}` when there is none.
   """
 
   alias Dobro.Runtime.{Events, Subscription}
@@ -12,5 +15,6 @@ defmodule Dobro.Runtime.DeadLetters do
   @callback record(Subscription.t(), map(), term(), keyword()) :: :ok
   @callback prune(Events.log(), keyword()) :: {:ok, non_neg_integer()}
   @callback validate_opts!(keyword()) :: :ok
-  @optional_callbacks prune: 2, validate_opts!: 1
+  @callback delete(Events.log(), term(), keyword()) :: :ok | {:error, :not_found}
+  @optional_callbacks prune: 2, validate_opts!: 1, delete: 3
 end
