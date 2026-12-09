@@ -51,6 +51,9 @@ defmodule Dobro.Infra.Data.ReadRepo do
     Module.register_attribute(caller, :read_repo_query_defaults, persist: true)
     Module.put_attribute(caller, :read_repo_query_defaults, query_defaults)
 
+    # Its queries read the mappings as they compile (a field spread over columns).
+    Module.put_attribute(caller, :read_repo_mappings, mappings)
+
     quote location: :keep do
       use Dobro.Spec.Adapter, port: unquote(port)
 

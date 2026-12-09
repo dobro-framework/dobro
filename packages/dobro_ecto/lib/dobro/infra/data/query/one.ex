@@ -7,9 +7,9 @@ defmodule Dobro.Infra.Data.Query.One do
 
   def run(repo_module, %Spec{} = spec, args, context) do
     selection = Helpers.selection(context)
-    id = lookup_key(args, spec.id_field)
-    strategy_opts = StrategyOpts.build(repo_module, context, spec)
     mappings = repo_mappings(repo_module)
+    id = args |> lookup_key(spec.id_field) |> to_columns(mappings)
+    strategy_opts = StrategyOpts.build(repo_module, context, spec)
 
     # Every read projects the spec's declared fields, narrowed by the
     # selection when there is one, and postloads its preloads into the map. A
@@ -54,6 +54,13 @@ defmodule Dobro.Infra.Data.Query.One do
     do: Enum.map(id_fields, &{&1, Map.fetch!(args, &1)})
 
   defp lookup_key(args, id_field), do: [{id_field, Map.fetch!(args, id_field)}]
+
+  # The key names fields: look a field the repo maps (a value spread over its
+  # columns) up by its columns, as the write repo does.
+  defp to_columns(key, %{fields: fields}) when map_size(fields) == 0, do: key
+
+  defp to_columns(key, %{fields: fields}),
+    do: key |> Map.new() |> Dobro.Infra.Data.Mappings.to_columns(fields) |> Enum.to_list()
 
   defp apply_id_filter(queryable, spec, key) do
     Enum.reduce(key, queryable, fn {id_field, id}, query ->

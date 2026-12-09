@@ -50,7 +50,8 @@ defmodule Dobro.Infra.Data.Query.Definition do
   - `:binding` — override root Ecto binding (default: inferred from schema, e.g. `CategorySchema` → `:category`)
   - `:schema` — override schema when not set on `use ReadRepo`
   - `:id_field` — for `:one` queries, the args key used to look up the record (default: `:id`),
-    or a list of keys for a composite key (e.g. `[:subject_type, :subject_id]`)
+    or a list of keys for a composite key (e.g. `[:subject_type, :subject_id]`). A key the
+    repo's `mappings:` spread over columns is looked up by them (`id_field: :subject`)
   - `:owners` — with a tenant-id strategy, who can own the rows: `[:tenant, :global]` (default) or
     `[:tenant]`. A lookup inside a tenant reads that tenant's rows and, with `:global`, global ones.
     A list or facet returns the owners the request asks for in `query.owner` (`:tenant` is the
@@ -65,6 +66,12 @@ defmodule Dobro.Infra.Data.Query.Definition do
     (returns a sorted distinct string list; no row metadata)
 
   Per-query options override defaults set on `use ReadRepo` via `query_defaults:`.
+
+  A field the repo's `mappings:` spread over columns, as a write repo's do
+  (`fields: [subject: {:spread, type: :subject_type, id: :subject_id}]`), is
+  declared like a column (`fields [:id, :subject]`): its columns are read and
+  returned as the one field, built as the write repo builds it. Like a
+  computed field, it cannot be filtered or sorted: filter by its columns.
 
   Joins resolve from Ecto associations on the source schema. Use `through:` to join
   associations on an earlier join binding (e.g. `through: :tenant` chains onto `:tenant`).

@@ -10,7 +10,7 @@ defmodule Dobro.Infra.Data.Query.Compiler do
     default_limit = Keyword.get(opts, :default_limit, 10)
     id_field = Keyword.get(opts, :id_field, :id)
     query_fn = query_function_name(name)
-    ctx = %{repo: repo, query_name: name}
+    ctx = %{repo: repo, query_name: name, spread: spread_fields(env)}
 
     case type do
       :list ->
@@ -318,6 +318,17 @@ defmodule Dobro.Infra.Data.Query.Compiler do
         {joins, Map.put(fields, name, field_spec), merge_field_config(config, name, opts),
          query_ast, expr_defs ++ new_defs}
     end
+  end
+
+  # A field the repo's `mappings:` spread over columns is built from them, as
+  # the write repo builds it: its columns are read, and returned as the field.
+  defp compile_expression({:field, _, [name]}, acc, _schema, _root_binding, _env, ctx)
+       when is_map_key(ctx.spread, name) do
+    {joins, fields, config, query_ast, expr_defs} = acc
+    {computed, new_defs} = compile_spread_field(name, Map.fetch!(ctx.spread, name), ctx)
+
+    {joins, fields, Keyword.update(config, :computed, [computed], &[computed | &1]), query_ast,
+     expr_defs ++ new_defs}
   end
 
   defp compile_expression({:field, _, [name | field_opts]}, acc, _schema, root_binding, _env, ctx) do
@@ -643,6 +654,30 @@ defmodule Dobro.Infra.Data.Query.Compiler do
 
     fun = compute_function_name(ctx.query_name, name)
     {{name, %{compute: {ctx.repo, fun}, from: from}}, [{fun, Keyword.fetch!(opts, :compute)}]}
+  end
+
+  defp compile_spread_field(name, mapping, ctx) do
+    fun = compute_function_name(ctx.query_name, name)
+
+    compute =
+      quote do
+        fn row ->
+          Dobro.Infra.Data.Mappings.get_field(row, unquote(name), {:spread, unquote(mapping)})
+        end
+      end
+
+    {{name, %{compute: {ctx.repo, fun}, from: Keyword.values(mapping)}}, [{fun, compute}]}
+  end
+
+  # The fields a read repo's `mappings:` spread over columns (none outside a read repo).
+  defp spread_fields(env) do
+    case Module.get_attribute(env.module, :read_repo_mappings) do
+      %{fields: fields} ->
+        for {name, {:spread, mapping}} <- fields, into: %{}, do: {name, mapping}
+
+      _ ->
+        %{}
+    end
   end
 
   defp compile_root_field(source, root_binding, opts, ctx) when is_atom(source) do
