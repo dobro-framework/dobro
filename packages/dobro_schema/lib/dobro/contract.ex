@@ -63,9 +63,45 @@ defmodule Dobro.Contract do
 
   defmacro __before_compile__(_env) do
     quote do
+      Dobro.Contract.check_field_types!(@contracts, __ENV__)
+
       def __contracts__, do: @contracts
     end
   end
+
+  @doc false
+  # Fails the build when a contract's field names a module that does not
+  # exist. A short name names only a contract defined above it in the file:
+  # one defined further down (a recursive oneof) compiles as a top-level
+  # module that is not there, so it is named in full. Runs once the module's
+  # contracts are all defined.
+  def check_field_types!(contracts, %Macro.Env{} = env) do
+    for contract <- contracts,
+        match?({:module, _}, Code.ensure_compiled(contract)),
+        function_exported?(contract, :__schema__, 0),
+        {field, {type, _opts}} <- Enum.reverse(contract.__schema__()),
+        module <- modules_in(type),
+        not match?({:module, _}, Code.ensure_compiled(module)) do
+      raise CompileError,
+        file: env.file,
+        line: env.line,
+        description:
+          "#{inspect(contract)}'s #{inspect(field)} names #{inspect(module)}, which is not a " <>
+            "module. A short name names only a contract defined above it in the file: name " <>
+            "one defined further down in full."
+    end
+
+    :ok
+  end
+
+  defp modules_in(%Dobro.Schema.ListOf{of_type: type}), do: modules_in(type)
+  defp modules_in(%Dobro.Schema.NonNull{of_type: type}), do: modules_in(type)
+
+  defp modules_in(type) when is_atom(type) and not is_nil(type) do
+    if type |> Atom.to_string() |> String.starts_with?("Elixir."), do: [type], else: []
+  end
+
+  defp modules_in(_type), do: []
 
   defp build_contract(module_name, block, opts) do
     {schema_block, module_block} = split_contract_block(block)
