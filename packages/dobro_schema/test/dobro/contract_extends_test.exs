@@ -62,6 +62,31 @@ defmodule Dobro.ContractExtendsTest do
     end
   end
 
+  # Extends a contract of another module, named through the caller's aliases.
+  defmodule Offices do
+    use Dobro.Contract
+
+    alias Dobro.ContractExtendsTest.Addresses, as: Shared
+    alias Dobro.ContractExtendsTest.Addresses.Postable
+
+    defcontract OfficeAddress, extends: Shared.Address do
+      configure :town, required: true
+    end
+
+    defcontract BranchAddress, extends: Postable
+  end
+
+  test "extends: names its parent through the caller's aliases" do
+    assert Offices.OfficeAddress.__fields__() == Addresses.Address.__fields__()
+    assert {:error, _} = Offices.OfficeAddress.new(%{line1: "1 Road"})
+
+    assert {:ok, %Offices.OfficeAddress{town: "Leeds"}} =
+             Offices.OfficeAddress.new(%{town: "Leeds"})
+
+    {:string, opts} = Offices.BranchAddress.__schema__(:postcode)
+    assert opts[:required] == true
+  end
+
   test "a configured contract casts with its inherited fields' new options" do
     assert {:ok, %Addresses.Address{town: "Leeds"}} = Addresses.Address.new(%{town: " Leeds "})
 

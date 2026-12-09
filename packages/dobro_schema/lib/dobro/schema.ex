@@ -448,7 +448,7 @@ defmodule Dobro.Schema do
   defp build_defschema(module_name, block, env, opts) do
     {kind, opts} = Keyword.pop(opts, :kind, :schema)
     {schema_block, module_block} = split_schema_block(block)
-    full_name = resolve_schema_module(module_name, env)
+    full_name = defined_module(module_name, env)
     schema_opts = rewrite_extends_opt(opts, env)
 
     register_pending_fields!(
@@ -552,7 +552,8 @@ defmodule Dobro.Schema do
   end
 
   defp fields_from_compiled_parent!(parent) do
-    _ = Code.ensure_loaded(parent)
+    # A parent in another file may still be compiling: wait for it.
+    _ = Code.ensure_compiled(parent)
 
     unless function_exported?(parent, :__schema__, 0) do
       raise ArgumentError,
@@ -569,8 +570,17 @@ defmodule Dobro.Schema do
     end)
   end
 
+  # The module `defschema Name` defines: a single segment nests under the
+  # caller, as `defmodule` nests it; more segments or an atom name it whole.
+  defp defined_module(atom, _env) when is_atom(atom) and not is_nil(atom), do: atom
+
+  defp defined_module({:__aliases__, _, [one]}, env) when is_atom(one),
+    do: Module.concat(env.module, one)
+
+  defp defined_module({:__aliases__, _, parts}, _env) when is_list(parts),
+    do: Module.concat(parts)
+
   # Already-resolved module atoms (from `defschema` / `state`) pass through.
-  # Single-segment aliases nest under the caller; multi-segment aliases are absolute.
   defp do_resolve_schema_module(atom, _env) when is_atom(atom) and not is_nil(atom) do
     if atom |> Atom.to_string() |> String.starts_with?("Elixir.") do
       atom
@@ -580,12 +590,16 @@ defmodule Dobro.Schema do
     end
   end
 
-  defp do_resolve_schema_module({:__aliases__, _, [one]}, env) when is_atom(one) do
-    Module.concat(env.module, one)
+  # A single segment the caller has not aliased names a sibling, nested under
+  # the caller as `defschema` nests it; any other name expands as the caller
+  # sees it, aliases included (`extends: SharedContracts.Address`).
+  defp do_resolve_schema_module({:__aliases__, _, [one]} = ast, env) when is_atom(one) do
+    expanded = Macro.expand(ast, env)
+    if expanded == Module.concat([one]), do: Module.concat(env.module, one), else: expanded
   end
 
-  defp do_resolve_schema_module({:__aliases__, _, parts}, _env) when is_list(parts) do
-    Module.concat(parts)
+  defp do_resolve_schema_module({:__aliases__, _, parts} = ast, env) when is_list(parts) do
+    Macro.expand(ast, env)
   end
 
   defp do_resolve_schema_module(other, _env) do
