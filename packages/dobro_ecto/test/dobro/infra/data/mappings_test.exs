@@ -115,6 +115,36 @@ defmodule Dobro.Infra.Data.MappingsTest do
     end
   end
 
+  describe "to_columns/2" do
+    test "looks up each field by the columns a save writes it to" do
+      mappings = %{
+        subject: {:spread, type: :subject_type, id: :subject_id},
+        display_name: :name
+      }
+
+      assert Mappings.to_columns(
+               %{subject: %{type: "case", id: "c-1"}, display_name: "Call", identifier: "call"},
+               mappings
+             ) == %{subject_type: "case", subject_id: "c-1", name: "Call", identifier: "call"}
+    end
+
+    test "spreads a struct's fields" do
+      mappings = %{subject: {:spread, type: :subject_type, id: :subject_id}}
+
+      assert Mappings.to_columns(%{subject: %LineEntity{id: "c-1", quantity: 2}}, %{
+               subject: {:spread, id: :subject_id, quantity: :subject_quantity}
+             }) == %{subject_id: "c-1", subject_quantity: 2}
+
+      assert Mappings.to_columns(%{id: 1}, mappings) == %{id: 1}
+    end
+
+    test "refuses a field kept in a container" do
+      assert_raise ArgumentError, ~r/:phone is kept \{:in, :json_attributes\}/, fn ->
+        Mappings.to_columns(%{phone: "1"}, %{phone: {:in, :json_attributes}})
+      end
+    end
+  end
+
   describe "association mappings" do
     test "reads and writes id lists through association rows" do
       dto = %{role_links: [%{role_id: 3}, %{role_id: 4}]}

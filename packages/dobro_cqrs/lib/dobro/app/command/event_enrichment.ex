@@ -106,7 +106,7 @@ defmodule Dobro.App.Command.EventEnrichment do
       if is_nil(value) do
         acc
       else
-        Map.put(acc, key, value)
+        Map.put(acc, key, identity_value(aggregate, key, value))
       end
     end)
   rescue
@@ -115,6 +115,25 @@ defmodule Dobro.App.Command.EventEnrichment do
   end
 
   def stamp_identity(aggregate, _), do: aggregate
+
+  # The command's identity holds a contract (or a plain map) where the
+  # aggregate's field holds a value object: load it as that value object.
+  defp identity_value(%{__struct__: aggregate_module}, key, value) when is_map(value) do
+    with true <- function_exported?(aggregate_module, :__schema__, 1),
+         {type, _opts} when is_atom(type) <- aggregate_module.__schema__(key),
+         false <- is_struct(value, type),
+         true <- Code.ensure_loaded?(type) and function_exported?(type, :load, 1),
+         {:ok, loaded} <- type.load(plain(value)) do
+      loaded
+    else
+      _ -> value
+    end
+  end
+
+  defp identity_value(_aggregate, _key, value), do: value
+
+  defp plain(%{__struct__: _} = value), do: Map.from_struct(value)
+  defp plain(value), do: value
 
   defp enrich_event(%{} = event, message_identity, unit_of_work, tenant) do
     %{

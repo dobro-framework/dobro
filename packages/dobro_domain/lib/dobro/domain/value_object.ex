@@ -25,6 +25,13 @@ defmodule Dobro.Domain.ValueObject do
   reads them as a caller may send them. It runs in `new/1` only, after the
   blank check, and never on `load/1`: stored values are kept as they are.
 
+  `to_string: :name` (or `{Module, :name}`) gives the value object its own
+  string form, for interpolation and `to_string/1`: the function takes the
+  value object and returns a string (a reference as `"case:01931b…"`).
+  Without it, a value object's string is its fields, inspected. A bare
+  `:name` must be a public function of the value object, checked when it
+  compiles.
+
   See the [package README](readme.html) for examples.
   """
 
@@ -57,11 +64,13 @@ defmodule Dobro.Domain.ValueObject do
   defmacro __using__(opts) do
     blank_as_nil = Keyword.get(opts, :blank_as_nil, false)
     prepare = opts |> Keyword.get(:prepare) |> expand_ref(__CALLER__)
+    to_string_ref = opts |> Keyword.get(:to_string) |> expand_ref(__CALLER__)
 
-    if prepare && !Dobro.Schema.FunctionRef.valid?(prepare) do
+    for {option, ref} <- [prepare: prepare, to_string: to_string_ref],
+        ref && !Dobro.Schema.FunctionRef.valid?(ref) do
       raise ArgumentError,
-            "prepare: on a value object must be :name, {Module, :name} or " <>
-              "{Module, :name, args}, got: #{inspect(prepare)}"
+            "#{option}: on a value object must be :name, {Module, :name} or " <>
+              "{Module, :name, args}, got: #{inspect(ref)}"
     end
 
     quote do
@@ -93,6 +102,10 @@ defmodule Dobro.Domain.ValueObject do
 
       @doc false
       def __prepare__, do: unquote(prepare)
+
+      @dobro_to_string unquote(to_string_ref)
+      @doc false
+      def __to_string__, do: @dobro_to_string
     end
   end
 
@@ -106,7 +119,25 @@ defmodule Dobro.Domain.ValueObject do
   defp expand_ref(ref, _env), do: ref
 
   defmacro __before_compile__(env) do
+    check_to_string!(env)
     BeforeCompile.quote(env.module)
+  end
+
+  defp check_to_string!(env) do
+    case Module.get_attribute(env.module, :dobro_to_string) do
+      name when is_atom(name) and not is_nil(name) ->
+        unless Module.defines?(env.module, {name, 1}, :def) do
+          raise CompileError,
+            file: env.file,
+            line: env.line,
+            description:
+              "to_string: #{inspect(name)} names #{inspect(env.module)}.#{name}/1, " <>
+                "which is not a public function of the value object"
+        end
+
+      _ ->
+        :ok
+    end
   end
 
   defmodule Singular do

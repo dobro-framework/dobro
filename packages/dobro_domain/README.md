@@ -291,6 +291,8 @@ identity do
 end
 ```
 
+One field may be declared on one line: `identity :case_id, :id`. An identity field may hold a value object (`identity :subject, RecordRef`); a write repo finds it by the columns its `mappings:` write it to (`subject: {:spread, type: :subject_type, id: :subject_id}`), and its actor and event stream know it by its fields, so `subject` names the same aggregate as flat `subject_type` and `subject_id` would.
+
 Omit `identity do` to default to `field :id, :id`. Identity fields are injected as `immutable: true` and must not be redeclared on `state`. `__identity_fields__/0` is used when copying identity into event payloads and when seeding WriteRepo inserts. Command `identity do` blocks remain the lookup key for actors / event streams / `get_by` and must use the same field names.
 
 ### Complete example

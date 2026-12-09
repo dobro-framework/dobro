@@ -8,6 +8,10 @@ defmodule Dobro.App.IntegrationEventPublisher do
   no `transform` re-casts the domain payload. `transform` receives the domain
   payload and returns the public map.
 
+  `subject_id:` names the payload field holding the subject's id, or a path
+  into a field holding a value (`subject_id: [:subject, :id]`); so does
+  `subject_type: {:field, …}`. The envelope's subject stays flat.
+
   Event names default to the underscored last segment of the event module
   (`CaseStatusTransitioned` → `case_status_transitioned`). The routing key is
   `topic.event_name` (for example `funeral_planning.case_status_transitioned`).
@@ -133,7 +137,8 @@ defmodule Dobro.App.IntegrationEventPublisher do
     }
   end
 
-  # `subject_type: {:field, :subject_type}` reads the value from the domain payload.
+  # `subject_type: {:field, :subject_type}` (or a path, `{:field, [:subject, :type]}`)
+  # reads the value from the domain payload.
   # A string is a fixed subject type for the whole stream.
   defp subject_type(opts, payload) do
     case Keyword.fetch!(opts, :subject_type) do
@@ -185,5 +190,10 @@ defmodule Dobro.App.IntegrationEventPublisher do
 
   defp fetch_field(payload, field) when is_atom(field) do
     Map.get(payload, field)
+  end
+
+  # A path reads into a field that holds a value: `[:subject, :id]`.
+  defp fetch_field(payload, path) when is_list(path) do
+    Enum.reduce(path, payload, fn field, value -> value && Map.get(value, field) end)
   end
 end

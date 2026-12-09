@@ -249,6 +249,31 @@ defmodule Dobro.Infra.Data.Mappings do
   end
 
   @doc """
+  The columns a lookup by domain `values` filters on, each field written
+  through its mapping as a save writes it: a renamed field becomes its column,
+  a `{:spread, …}` field (a value object's fields) its columns, and a field
+  with no mapping keeps its name. A field kept `{:in, …}` a container has no
+  column to look it up by, so it raises.
+  """
+  @spec to_columns(map(), %{optional(atom()) => field_mapping()}) :: map()
+  def to_columns(values, field_mappings) do
+    Enum.reduce(values, %{}, fn {field, value}, acc ->
+      case Map.get(field_mappings, field) do
+        nil ->
+          Map.put(acc, field, value)
+
+        mapping when elem(mapping, 0) == :in ->
+          raise ArgumentError,
+                "#{inspect(field)} is kept #{inspect(mapping)}, in a container, so a lookup " <>
+                  "by it has no column: map an identity field to columns of its own"
+
+        mapping ->
+          put_field(acc, field, value, mapping)
+      end
+    end)
+  end
+
+  @doc """
   Reads a domain association field from the DTO.
 
   - `{assoc, fk}` — id-list extracted from association rows

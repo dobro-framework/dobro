@@ -176,4 +176,50 @@ defmodule Dobro.App.Command.EventEnrichmentTest do
                EventEnrichment.stamp_actor([event])
     end
   end
+
+  describe "stamp_identity/2" do
+    defmodule Ref do
+      use Dobro.Domain.ValueObject
+
+      schema do
+        field :type, :string
+        field :id, :string
+      end
+    end
+
+    defmodule RefContract do
+      use Dobro.Contract
+
+      defcontract Ref do
+        field :type, :string
+        field :id, :string
+      end
+    end
+
+    defmodule Keyed do
+      use Dobro.Domain.Aggregate
+
+      identity :subject, Ref
+
+      state do
+        field :name, :string
+      end
+    end
+
+    test "loads the command's contract as the aggregate field's value object" do
+      {:ok, subject} = RefContract.Ref.new(%{type: "case", id: "c-1"})
+
+      assert %Keyed{subject: %Ref{type: "case", id: "c-1"}} =
+               EventEnrichment.stamp_identity(%Keyed{}, %{subject: subject})
+    end
+
+    test "loads a plain map as the value object" do
+      assert %Keyed{subject: %Ref{type: "case", id: "c-1"}} =
+               EventEnrichment.stamp_identity(%Keyed{}, %{subject: %{type: "case", id: "c-1"}})
+    end
+
+    test "keeps scalar identities as they are" do
+      assert %Aggregate{id: 7} = EventEnrichment.stamp_identity(%Aggregate{}, %{id: 7})
+    end
+  end
 end

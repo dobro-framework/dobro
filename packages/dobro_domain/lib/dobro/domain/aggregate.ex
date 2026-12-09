@@ -13,8 +13,9 @@ defmodule Dobro.Domain.Aggregate do
 
   ## Identity
 
-  Declare identity fields with `identity do` (same shape as command identity).
-  Omitted → default `field :id, :id`. Identity fields are injected into `state`
+  Declare identity fields with `identity do` (same shape as command identity),
+  or one field with `identity :subject, RecordRef`. A field may hold a value
+  object. Omitted → default `field :id, :id`. Identity fields are injected into `state`
   as `immutable: true` and must not be redeclared there.
 
       use Dobro.Domain.Aggregate
@@ -93,15 +94,24 @@ defmodule Dobro.Domain.Aggregate do
 
   Must appear before `state`. Default when omitted is `field :id, :id`.
   """
-  defmacro identity(do: block) do
-    fields = parse_identity_fields(block, __CALLER__)
+  defmacro identity(do: block), do: declare_identity(block, __CALLER__)
+
+  @doc """
+  Declares an identity of one field: `identity :subject, RecordRef` is
+  `identity do field :subject, RecordRef end`.
+  """
+  defmacro identity(name, type, opts \\ []),
+    do: declare_identity({:field, [], [name, type, opts]}, __CALLER__)
+
+  defp declare_identity(block, caller) do
+    fields = parse_identity_fields(block, caller)
 
     if fields == [] do
       raise ArgumentError, "identity do must declare at least one field"
     end
 
-    Module.put_attribute(__CALLER__.module, :dobro_identity_fields, fields)
-    Module.put_attribute(__CALLER__.module, :dobro_identity_declared, true)
+    Module.put_attribute(caller.module, :dobro_identity_fields, fields)
+    Module.put_attribute(caller.module, :dobro_identity_declared, true)
 
     quote do
       # Identity recorded on module attributes for `state` injection / before_compile.

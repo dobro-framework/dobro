@@ -76,4 +76,37 @@ defmodule Dobro.App.IntegrationEventPublisherTest do
              author_user_id: 3
            }
   end
+
+  test "subject_id and subject_type read a path into a field holding a value" do
+    event = %WidgetCreated{
+      payload: %{subject: %{type: "case", id: "c-1"}, name: "Call"},
+      message_identity: %{id: "evt-4"}
+    }
+
+    built =
+      Dobro.App.IntegrationEventPublisher.build(
+        event,
+        [stream_name: "Widget", subject_id: [:subject, :id]],
+        [topic: "widgets", subject_type: {:field, [:subject, :type]}],
+        fn e -> %{name: e.name} end
+      )
+
+    assert built.subject_type == "case"
+    assert built.subject_id == "c-1"
+    assert built.partition_key == "c-1"
+  end
+
+  test "a path through a field with no value reads nil" do
+    event = %WidgetCreated{payload: %{subject: nil}, message_identity: %{id: "evt-5"}}
+
+    built =
+      Dobro.App.IntegrationEventPublisher.build(
+        event,
+        [stream_name: "Widget", subject_id: [:subject, :id]],
+        [topic: "widgets", subject_type: "widget"],
+        fn _e -> %{} end
+      )
+
+    assert built.subject_id == nil
+  end
 end

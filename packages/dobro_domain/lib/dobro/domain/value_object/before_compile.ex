@@ -37,8 +37,7 @@ defmodule Dobro.Domain.ValueObject.BeforeCompile do
       end
 
       defimpl String.Chars, for: unquote(module) do
-        def to_string(vo),
-          do: Dobro.Domain.ValueObject.Helpers.stringify(unquote(module).value(vo))
+        def to_string(vo), do: Dobro.Domain.ValueObject.Helpers.to_string(unquote(module), vo)
       end
     end
   end

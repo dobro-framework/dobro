@@ -3,6 +3,8 @@
 locals_without_parens = [
   # Aggregates and entities
   identity: 1,
+  identity: 2,
+  identity: 3,
   state: 1,
   state: 2,
   defapply: 1,

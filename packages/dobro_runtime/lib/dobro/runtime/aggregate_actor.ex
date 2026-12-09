@@ -95,13 +95,7 @@ defmodule Dobro.Runtime.AggregateActor do
     actor_key(aggregate_module, tenant, identity)
   end
 
-  defp identity_value_for(identity) when is_map(identity) do
-    identity
-    |> Enum.sort()
-    |> Enum.map_join(":", fn {key, value} -> "#{key}:#{value}" end)
-  end
-
-  defp identity_value_for(identity), do: to_string(identity)
+  defp identity_value_for(identity), do: Dobro.Domain.Identity.key(identity)
 
   @impl GenServer
   def init(%__MODULE__{} = state) do

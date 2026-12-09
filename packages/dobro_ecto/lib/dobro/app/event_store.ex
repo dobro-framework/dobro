@@ -142,11 +142,5 @@ defmodule Dobro.App.EventStore do
 
   defp identity_identifier(nil), do: "none"
 
-  defp identity_identifier(identity) when is_map(identity) do
-    identity
-    |> Enum.sort()
-    |> Enum.map_join(":", fn {key, value} -> "#{key}:#{value}" end)
-  end
-
-  defp identity_identifier(identity), do: to_string(identity)
+  defp identity_identifier(identity), do: Dobro.Domain.Identity.key(identity)
 end

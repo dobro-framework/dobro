@@ -47,6 +47,15 @@ defmodule Dobro.App.Command do
   end
 
   @doc """
+  An identity of one field: `identity :subject, RecordRef` is
+  `identity do field :subject, RecordRef end`.
+  """
+  defmacro identity(name, type, opts \\ []) do
+    field = {:field, [], [name, type, opts]}
+    quote do: identity(do: unquote(field))
+  end
+
+  @doc """
   The identity a create gives the new aggregate, when the command locates its
   aggregate by a natural key (`identity`) rather than by that identity.
 
@@ -83,6 +92,12 @@ defmodule Dobro.App.Command do
 
       def __create_identity__, do: CreateIdentity
     end
+  end
+
+  @doc "A create identity of one field, as `identity/3` is for `identity`."
+  defmacro create_identity(name, type, opts \\ []) do
+    field = {:field, [], [name, type, opts]}
+    quote do: create_identity(do: unquote(field))
   end
 
   @doc """

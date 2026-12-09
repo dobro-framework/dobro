@@ -290,6 +290,7 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
 
   defp get_functions(opts) do
     schema_module = Keyword.fetch!(opts, :schema)
+    field_mappings = Dobro.Infra.Data.Mappings.normalize(Keyword.get(opts, :mappings)).fields
 
     quote do
       def get(id, %Context{} = context) do
@@ -302,10 +303,15 @@ defmodule Dobro.Infra.Data.WriteRepo.Definition do
         end
       end
 
+      # The identity names domain fields: look them up by the columns a save
+      # writes them to (a value object's spread over its columns).
       def get_by(%{} = identity, %Context{} = context) do
+        columns =
+          Dobro.Infra.Data.Mappings.to_columns(identity, unquote(Macro.escape(field_mappings)))
+
         with {:ok, opts} <- repo_opts(context),
              {:ok, queryable} <- scoped(unquote(schema_module), context) do
-          case Repo.get_by(queryable, identity, opts) |> maybe_preload(opts) do
+          case Repo.get_by(queryable, columns, opts) |> maybe_preload(opts) do
             nil -> {:error, Error.new(:not_found, context: {__MODULE__, :get_by})}
             schema -> to_unit_of_work(schema)
           end

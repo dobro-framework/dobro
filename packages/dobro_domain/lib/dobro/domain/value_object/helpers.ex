@@ -94,6 +94,22 @@ defmodule Dobro.Domain.ValueObject.Helpers do
     |> finalize(:value)
   end
 
+  @doc "A value object's string: its `to_string:` function's, else its value stringified."
+  def to_string(value_object_module, vo) do
+    # An entity shares this implementation and has no `to_string:`.
+    ref =
+      if function_exported?(value_object_module, :__to_string__, 0),
+        do: value_object_module.__to_string__()
+
+    case ref do
+      nil ->
+        stringify(value_object_module.value(vo))
+
+      ref ->
+        Dobro.Schema.FunctionRef.call(ref, value_object_module, [vo], option: "to_string:")
+    end
+  end
+
   @doc "Formats a value object's extracted data for string conversion."
   @spec stringify(term()) :: String.t()
   def stringify(value) when is_binary(value), do: value

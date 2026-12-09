@@ -165,6 +165,8 @@ identity do
 end
 ```
 
+One field may be declared on one line: `identity :id, :id` (and `create_identity :id, :uuid, generate: …`).
+
 Create commands omit identity and run synchronously. Update/delete commands with identity require `dobro_runtime` when using actor-based execution.
 
 ### Payload
