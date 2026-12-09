@@ -41,6 +41,20 @@ defmodule Dobro.Schema do
   Inherited fields are copied into the child schema. Child `field/3` declarations
   override parent fields with the same name.
 
+  To change only some options of inherited fields, `configure/2` them rather
+  than declaring them again:
+
+      defcontract OfficeAddress, extends: Address do
+        configure [:address_line1, :town, :postcode], required: true
+        configure :postcode, validate: [{:format, "^[A-Z0-9 ]+$"}]
+      end
+
+  Its options are merged into each named field's, the child's winning per
+  option: `validate:` is replaced, not added to. It changes only fields the
+  schema inherits through `extends:` (not those a oneof gives it, which are its
+  members' common shape), and a field the child declares itself takes its
+  options there.
+
   Define the parent before any child that extends it. `defcontract` is built on
   `defschema` and adds `new`/`cast`.
 
@@ -142,9 +156,14 @@ defmodule Dobro.Schema do
 
         parent ->
           parent_mod = resolve_schema_module(parent, __CALLER__)
+          {block, configures} = split_configures(block)
 
           quote do
-            extend(unquote(parent_mod), except: unquote(except))
+            extend(unquote(parent_mod),
+              except: unquote(except),
+              configure: unquote(configures)
+            )
+
             unquote(block)
           end
       end
@@ -187,6 +206,7 @@ defmodule Dobro.Schema do
   """
   defmacro extend(parent, opts \\ []) do
     except = Keyword.get(opts, :except, [])
+    configures = Keyword.get(opts, :configure, [])
     parent_mod = resolve_schema_module(parent, __CALLER__)
 
     field_asts =
@@ -196,8 +216,91 @@ defmodule Dobro.Schema do
         {:field, _, [name | _]} when is_atom(name) -> name in except
         _ -> false
       end)
+      |> apply_configures(configures, parent_mod)
 
     {:__block__, [], field_asts}
+  end
+
+  @doc """
+  Changes options of fields the schema inherits through `extends:`, merging
+  `opts` into each named field's (the child's value wins per option):
+
+      configure [:address_line1, :town], required: true
+
+  See "Extends" in the module doc.
+  """
+  defmacro configure(_names, _opts) do
+    raise ArgumentError,
+          "configure/2 changes a field the schema inherits: use it in a schema with `extends:` " <>
+            "(#{Path.relative_to_cwd(__CALLER__.file)}:#{__CALLER__.line})"
+  end
+
+  @doc false
+  # Takes the `configure/2` calls out of a schema block: the block without
+  # them, and each as `{[name], opts}` for `extend/2`'s `configure:`.
+  def split_configures(block) do
+    {configures, rest} =
+      block
+      |> block_expressions()
+      |> Enum.split_with(&match?({:configure, _, [_, _]}, &1))
+
+    configures =
+      Enum.map(configures, fn {:configure, _, [names, opts]} ->
+        names = List.wrap(names)
+
+        unless Enum.all?(names, &is_atom/1) and Keyword.keyword?(opts) do
+          raise ArgumentError,
+                "configure/2 takes a field name or a list of them, and a literal option list, " <>
+                  "got: #{Macro.to_string(names)}, #{Macro.to_string(opts)}"
+        end
+
+        {names, opts}
+      end)
+
+    {{:__block__, [], rest}, configures}
+  end
+
+  defp apply_configures(field_asts, [], _parent), do: field_asts
+
+  defp apply_configures(field_asts, configures, parent) do
+    inherited = for {:field, _, [name | _]} <- field_asts, do: name
+
+    for {names, _opts} <- configures, name <- names, name not in inherited do
+      raise ArgumentError,
+            "configure: #{inspect(parent)} gives this schema no field #{inspect(name)} to " <>
+              "configure (a field the schema declares itself takes its options there)"
+    end
+
+    configured = for {names, _opts} <- configures, name <- names, uniq: true, do: name
+
+    Enum.map(field_asts, fn
+      {:field, meta, [name, type | rest]} when is_atom(name) ->
+        if name in configured do
+          opts =
+            Enum.reduce(configures, field_opts(rest, parent, name), fn {names, configure_opts},
+                                                                       opts ->
+              if name in names, do: Keyword.merge(opts, configure_opts), else: opts
+            end)
+
+          {:field, meta, [name, type, opts]}
+        else
+          {:field, meta, [name, type | rest]}
+        end
+
+      other ->
+        other
+    end)
+  end
+
+  defp field_opts([], _parent, _name), do: []
+
+  defp field_opts([opts], parent, name) do
+    if Keyword.keyword?(opts) do
+      opts
+    else
+      raise ArgumentError,
+            "configure: #{inspect(parent)}'s #{inspect(name)} must take a literal option list"
+    end
   end
 
   defmacro field(name, type, opts \\ []) do
@@ -398,6 +501,9 @@ defmodule Dobro.Schema do
   end
 
   defp pending_field_asts(schema_block, schema_opts, member, env) do
+    # A schema that extends another holds its configured fields, never the
+    # `configure/2` calls, so one that extends it in turn receives them.
+    {schema_block, configures} = split_configures(schema_block)
     child = block_expressions(schema_block)
     except = field_names_in(schema_block)
 
@@ -413,6 +519,7 @@ defmodule Dobro.Schema do
             {:field, _, [name | _]} when is_atom(name) -> name in except
             _ -> false
           end)
+          |> apply_configures(configures, parent)
       end
 
     implemented =
@@ -499,10 +606,16 @@ defmodule Dobro.Schema do
     {schema_exprs, module_exprs} =
       block
       |> block_expressions()
-      |> Enum.split_with(&match?({:field, _, _}, &1))
+      |> Enum.split_with(&schema_expression?/1)
 
     {{:__block__, [], schema_exprs}, {:__block__, [], module_exprs}}
   end
+
+  @doc false
+  # What belongs in a schema block rather than its module's body.
+  def schema_expression?({:field, _, _}), do: true
+  def schema_expression?({:configure, _, _}), do: true
+  def schema_expression?(_expression), do: false
 
   # Flatten nested blocks so callers can `unquote` a field `__block__` into
   # `defschema`/`defcontract` without losing fields to the non-field split.

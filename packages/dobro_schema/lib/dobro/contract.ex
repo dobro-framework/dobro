@@ -20,7 +20,9 @@ defmodule Dobro.Contract do
       end
 
   Inherited fields are copied into the child schema. Child `field/3` declarations
-  override parent fields with the same name.
+  override parent fields with the same name, and `configure/2` changes some
+  options of inherited fields without declaring them again
+  (`configure [:name], required: true`; see `Dobro.Schema`).
 
   Define the parent before any child that extends it (same module is fine).
   Prefer `defschema` for field bags that are only reused via `extends:`.
@@ -109,7 +111,7 @@ defmodule Dobro.Contract do
     {schema_exprs, module_exprs} =
       block
       |> block_expressions()
-      |> Enum.split_with(&match?({:field, _, _}, &1))
+      |> Enum.split_with(&Dobro.Schema.schema_expression?/1)
 
     {{:__block__, [], schema_exprs}, {:__block__, [], module_exprs}}
   end

@@ -25,6 +25,24 @@ defmodule Dobro.Domain.AggregateStateExtendsTest do
     state extends: Fields
   end
 
+  defmodule Configured do
+    use Dobro.Domain.Aggregate
+
+    defschema Fields do
+      field :name, :string, trim: true
+    end
+
+    state extends: Fields do
+      configure :name, required: true
+    end
+  end
+
+  test "state configures a field it inherits" do
+    {:string, opts} = Configured.__schema__(:name)
+    assert opts[:required] == true
+    assert opts[:trim] == true
+  end
+
   test "state inherits schema fields after version and before local fields" do
     fields = Sample.__fields__()
 

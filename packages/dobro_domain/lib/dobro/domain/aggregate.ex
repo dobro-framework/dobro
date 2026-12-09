@@ -203,11 +203,12 @@ defmodule Dobro.Domain.Aggregate do
 
           ast ->
             parent = Dobro.Schema.resolve_schema_module(ast, env)
+            {block, configures} = Dobro.Schema.split_configures(block)
 
             quote do
               field :version, :integer, required: true
               unquote_splicing(identity_ast)
-              extend(unquote(parent), except: unquote(except))
+              extend(unquote(parent), except: unquote(except), configure: unquote(configures))
               unquote(block)
             end
         end

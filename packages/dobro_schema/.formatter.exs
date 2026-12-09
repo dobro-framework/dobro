@@ -10,6 +10,7 @@ locals_without_parens = [
   field: 3,
   extend: 1,
   extend: 2,
+  configure: 2,
   list_of: 1,
   non_null: 1,
   one_of: 2,

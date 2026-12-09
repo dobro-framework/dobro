@@ -21,6 +21,29 @@ defmodule Dobro.Domain.EntityTest do
     end
   end
 
+  defmodule LineFields do
+    use Dobro.Schema
+
+    defschema Fields do
+      field :quantity, :integer
+      field :note, :string
+    end
+  end
+
+  defmodule CountedLine do
+    use Dobro.Domain.Entity
+
+    schema extends: Dobro.Domain.EntityTest.LineFields.Fields do
+      configure :quantity, required: true
+    end
+  end
+
+  test "an entity configures a field it inherits" do
+    assert :id in CountedLine.__fields__()
+    assert {:error, _} = CountedLine.new(%{note: "n"})
+    assert {:ok, %CountedLine{quantity: 2}} = CountedLine.new(%{quantity: 2})
+  end
+
   test "injects default :id identity field" do
     assert OrderLine.__identity_field__() == :id
     assert :id in OrderLine.__fields__()

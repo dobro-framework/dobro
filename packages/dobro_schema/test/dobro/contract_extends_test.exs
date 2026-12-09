@@ -46,4 +46,31 @@ defmodule Dobro.ContractExtendsTest do
 
     assert {:ok, nil} = Sample.Create.load(nil)
   end
+
+  defmodule Addresses do
+    use Dobro.Contract
+
+    defcontract Address do
+      field :line1, :string, trim: true
+      field :town, :string, trim: true
+      field :postcode, :string, trim: true
+    end
+
+    defcontract Postable, extends: Address do
+      configure [:line1, :town, :postcode], required: true
+      configure :postcode, validate: [{:format, "^[A-Z0-9 ]+$"}]
+    end
+  end
+
+  test "a configured contract casts with its inherited fields' new options" do
+    assert {:ok, %Addresses.Address{town: "Leeds"}} = Addresses.Address.new(%{town: " Leeds "})
+
+    assert {:error, _} = Addresses.Postable.new(%{town: "Leeds"})
+
+    assert {:error, _} =
+             Addresses.Postable.new(%{line1: "1 Road", town: "Leeds", postcode: "ls1"})
+
+    assert {:ok, %Addresses.Postable{line1: "1 Road", postcode: "LS1 1AA"}} =
+             Addresses.Postable.new(%{line1: " 1 Road ", town: "Leeds", postcode: "LS1 1AA"})
+  end
 end

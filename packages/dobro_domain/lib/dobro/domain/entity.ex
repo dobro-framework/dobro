@@ -151,10 +151,11 @@ defmodule Dobro.Domain.Entity do
 
           ast ->
             parent = Dobro.Schema.resolve_schema_module(ast, __CALLER__)
+            {block, configures} = Dobro.Schema.split_configures(block)
 
             quote do
               unquote(identity_ast)
-              extend(unquote(parent), except: unquote(except))
+              extend(unquote(parent), except: unquote(except), configure: unquote(configures))
               unquote(block)
             end
         end
