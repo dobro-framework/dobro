@@ -104,6 +104,30 @@ defmodule Dobro.State do
   end
 
   def assign_field(%{input: input} = pipeline, field, %ListOf{of_type: of_type}, opts) do
+    if is_nil(Map.get(input, field)) and Keyword.has_key?(opts, :default) and
+         not Keyword.get(opts, :required, false) do
+      # An optional list with a declared `default:` takes it when the input
+      # leaves the list out or sends nil: `default: nil` keeps "not set" apart
+      # from an empty list (a settings override that empties its parent's).
+      put_in(pipeline.state.value[field], Keyword.fetch!(opts, :default))
+    else
+      assign_list(pipeline, field, of_type, opts)
+    end
+  end
+
+  def assign_field(%{input: input} = pipeline, field, type, opts)
+      when (is_atom(type) or is_struct(type)) and is_list(opts) do
+    value =
+      input
+      |> Map.get(field)
+      |> maybe_trim(opts)
+      |> then(&prepare(pipeline, &1, field, opts))
+      |> then(&generate(pipeline, &1, field, opts))
+
+    apply_field_value(pipeline, value, field, type, opts)
+  end
+
+  defp assign_list(%{input: input} = pipeline, field, of_type, opts) do
     # Missing and nil both mean "no list" for optional fields (VO structs often
     # carry nil for unset list_of attrs). Required empty lists still error below.
     value =
@@ -131,18 +155,6 @@ defmodule Dobro.State do
         values = Enum.map(value, &prepare(pipeline, &1, field, opts))
         reduce_list_field(pipeline, values, field, of_type, opts)
     end
-  end
-
-  def assign_field(%{input: input} = pipeline, field, type, opts)
-      when (is_atom(type) or is_struct(type)) and is_list(opts) do
-    value =
-      input
-      |> Map.get(field)
-      |> maybe_trim(opts)
-      |> then(&prepare(pipeline, &1, field, opts))
-      |> then(&generate(pipeline, &1, field, opts))
-
-    apply_field_value(pipeline, value, field, type, opts)
   end
 
   # `generate:` fills a field the input left blank (a create command's
