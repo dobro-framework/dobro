@@ -1,8 +1,9 @@
 defmodule Dobro.Infra.Data.Query.EnrichTest do
+  # Dobro.App.Enrich as a read repo runs it (its context), with its from: loader.
   use ExUnit.Case, async: true
 
   alias Dobro.App.Selection
-  alias Dobro.Infra.Data.Query.Enrich
+  alias Dobro.App.Enrich
   alias Dobro.Infra.Data.ReadRepo.Context
 
   defmodule Loader do
@@ -166,7 +167,7 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
         path: [:next_of_kin],
         key: :person_id,
         into: :person,
-        with: {:query, FakeRepo, FakeQuery}
+        with: {:mfa, Dobro.Infra.Data.Query.Enrich, :load_query, [FakeRepo, FakeQuery]}
       }
     ]
 
@@ -181,7 +182,12 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
 
   test "a query loader is called as a loader: no count, and not the read's selection" do
     enriches = [
-      %{path: [:next_of_kin], key: :person_id, into: :person, with: {:query, FakeRepo, FakeQuery}}
+      %{
+        path: [:next_of_kin],
+        key: :person_id,
+        into: :person,
+        with: {:mfa, Dobro.Infra.Data.Query.Enrich, :load_query, [FakeRepo, FakeQuery]}
+      }
     ]
 
     # The read selects only a few root fields, which the loader's query
@@ -384,7 +390,7 @@ defmodule Dobro.Infra.Data.Query.EnrichTest do
       path: [:provisions],
       key: :musician_person_ids,
       into: :musicians,
-      with: {:query, FakeRepo, FakeQuery}
+      with: {:mfa, Dobro.Infra.Data.Query.Enrich, :load_query, [FakeRepo, FakeQuery]}
     }
 
     row = %{provisions: [%{musician_person_ids: [3, 1]}, %{musician_person_ids: [1]}, %{}]}

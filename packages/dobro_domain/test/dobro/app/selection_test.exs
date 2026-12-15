@@ -175,6 +175,14 @@ defmodule Dobro.App.SelectionTest do
     refute MapSet.member?(selection.fields, :name)
   end
 
+  test "a OneOfBy is read by its members' fields together" do
+    projected = %{params: %{resource: :leaf, recipient: :leaf}}
+
+    %{associations: %{params: params}} = Selection.from_projection(projected, Step)
+
+    assert MapSet.equal?(params.fields, MapSet.new([:resource, :recipient]))
+  end
+
   test "an unselected OneOfBy does not add its controller" do
     selection = Selection.from_projection(%{id: :leaf, name: :leaf}, Step)
 

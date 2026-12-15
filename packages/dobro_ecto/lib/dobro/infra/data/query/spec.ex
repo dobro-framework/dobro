@@ -71,10 +71,8 @@ defmodule Dobro.Infra.Data.Query.Spec do
           optional(:prefix) => :tenant | String.t() | nil
         }
 
-  @type enrich_loader ::
-          {module(), atom()}
-          | {:query, repo :: module(), query_module :: module()}
-          | {:api, port :: module(), route :: atom()}
+  # `from:` compiles to an `{:mfa, ...}` loader (`Dobro.Infra.Data.Query.Enrich`).
+  @type enrich_loader :: Dobro.App.Enrich.loader()
 
   @type enrich :: %{
           required(:path) => [atom() | [atom()]],

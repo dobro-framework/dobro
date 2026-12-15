@@ -107,6 +107,17 @@ defmodule Dobro.App.Api do
   end
 
   @doc false
+  # A query's `enrich` declarations name the records its handler's result
+  # refers to, as far as the request selects them (`Dobro.App.Query.enrich/2`).
+  def enrich(:query, %mod{}, result, context) do
+    if function_exported?(mod, :__enriches__, 0),
+      do: Dobro.App.Enrich.run(result, mod.__enriches__(), context),
+      else: result
+  end
+
+  def enrich(_type, _message, result, _context), do: result
+
+  @doc false
   def take_selection(%ExecutionContext{selection: selection} = context),
     do: {selection, %{context | selection: nil}}
 
@@ -329,6 +340,13 @@ defmodule Dobro.App.Api do
                execute_waiting(unquote(wait_for), query_or_cmd, fn ->
                  unquote(handler_mod).execute(query_or_cmd, context)
                end),
+             query_or_cmd_result =
+               Dobro.App.Api.enrich(
+                 unquote(type),
+                 query_or_cmd,
+                 query_or_cmd_result,
+                 Dobro.App.Api.give_selection(context, selection)
+               ),
              {:ok, result} <-
                handle_result(
                  __MODULE__,

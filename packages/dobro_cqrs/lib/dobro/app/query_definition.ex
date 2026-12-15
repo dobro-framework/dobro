@@ -21,6 +21,10 @@ defmodule Dobro.App.QueryDefinition do
         handle ListCategories, :list_categories
       end
 
+  A query whose handler builds its result names the records it refers to by
+  id with `enrich` (`Dobro.App.Query.enrich/2`), run by its route on that
+  result; a `defquery` declares its own.
+
   See the [package README](readme.html) for the full application vs infrastructure query guide.
   """
   defmacro __using__(_opts \\ []) do

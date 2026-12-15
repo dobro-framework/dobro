@@ -72,16 +72,21 @@ defmodule Dobro.App.Selection do
     %__MODULE__{fields: fields, associations: associations}
   end
 
-  # A oneof's members' fields, together: a transport selects each member's
-  # own fields (GraphQL by fragment) beside the shared ones.
+  # A oneof's members' fields, together, whether a discriminator or a sibling
+  # field chooses the member: a transport selects each member's own fields
+  # (GraphQL by fragment) beside the shared ones.
   defp result_schema(result_module) do
-    if OneOf.one_of?(result_module) do
-      result_module.__one_of_types__()
-      |> Enum.flat_map(& &1.__schema__())
-      |> Enum.uniq_by(fn {name, _} -> name end)
-    else
-      result_module.__schema__()
+    cond do
+      OneOf.one_of?(result_module) -> members_schema(result_module.__one_of_types__())
+      OneOfBy.one_of_by?(result_module) -> members_schema(result_module.__one_of_by_types__())
+      true -> result_module.__schema__()
     end
+  end
+
+  defp members_schema(members) do
+    members
+    |> Enum.flat_map(& &1.__schema__())
+    |> Enum.uniq_by(fn {name, _} -> name end)
   end
 
   defp one_of_by_controllers(projected, schema) do

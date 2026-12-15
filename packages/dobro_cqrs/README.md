@@ -360,6 +360,30 @@ query_handler Handler, repo: CategoryReadRepo do
 end
 ```
 
+### Naming records by id (`enrich`)
+
+A result names the records it refers to by id from their owners, through `enrich` (`Dobro.App.Enrich`): beside each id it puts the owner's option for it, batched into one call per loader. Declare it where the result is built:
+
+- a read repo's `defquery` declares `enrich` for the rows it reads (`dobro_ecto`, which also offers `from: {ReadRepo, QueryModule}`);
+- a query whose handler builds its result (no `defquery` returns it whole) declares `enrich` beside its payload. Its route runs them on the handler's result, as far as the request selects them, before casting it.
+
+```elixir
+query GetSettingsForEdit do
+  payload do
+    field :kind, SettingsKind, required: true
+  end
+
+  result Contracts.SettingsForEditResult
+
+  enrich [[:effective, :overrides, :parent_effective]],
+    key: :plan_provider_place_id,
+    into: :plan_provider_place,
+    api: {Places.Ports.PlacesApi, :list_place_options}
+end
+```
+
+A query takes `api: {Port, :route}` (the owner's route, called as the system actor in the request's tenant) or `with: {Mod, :fun}`, never `from:`: it names records through their owner's API, not a read repo's query.
+
 ---
 
 ## Worked example: categories end-to-end
