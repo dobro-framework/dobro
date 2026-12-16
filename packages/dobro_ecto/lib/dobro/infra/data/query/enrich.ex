@@ -3,7 +3,7 @@ defmodule Dobro.Infra.Data.Query.Enrich do
   A read repo's own enrich loader, `from: {ReadRepo, QueryModule}`: another
   query of a read repo, called as a loader. Everything else about enrich
   (paths, selection, `api:` and `with:`) is `Dobro.App.Enrich`, which a
-  `defquery`'s runner calls.
+  `defread`'s runner calls.
   """
 
   alias Dobro.App.ExecutionContext

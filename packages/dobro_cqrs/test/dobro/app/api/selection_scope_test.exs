@@ -18,19 +18,19 @@ defmodule Dobro.App.Api.SelectionScopeTest do
   defmodule Queries do
     use Dobro.App.QueryDefinition
 
-    query GetItem do
+    defquery GetItem do
       payload do
         field :id, :id
       end
     end
 
-    query GetOuter do
+    defquery GetOuter do
       payload do
         field :id, :id
       end
     end
 
-    query_handler Handler do
+    defquery_handler Handler do
       handle GetItem, query, context do
         pipeline(query, context)
         |> call(:get_item, repo: Dobro.App.Api.SelectionScopeTest.Repo)

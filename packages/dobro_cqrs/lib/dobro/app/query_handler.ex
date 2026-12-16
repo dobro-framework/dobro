@@ -4,7 +4,7 @@ defmodule Dobro.App.QueryHandler do
 
   Handlers validate scope, convert query payloads to DTOs, and call read repo
   functions. The second argument to `handle/2` is a **repo function atom** —
-  typically the `:as` name from an infrastructure `defquery`, or a custom
+  typically the `:as` name from an infrastructure `defread`, or a custom
   function on the read repo adapter.
 
   See the [dobro_cqrs README](readme.html) for how application queries connect

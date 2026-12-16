@@ -54,6 +54,10 @@ A handler's `emit/3` adds a response signal for the caller (such as a sign-in fo
 
 Domain event streams stay per aggregate. Integration topics stay per bounded context. `wait_for: wait_for_projection(...)` is for a response that reads that projection immediately. It is not how later screens stay up to date. Its timeout is non-fatal by default (`on_timeout: :pending`): the command is saved, the result carries the notice `:projection_pending`, and a `returning:` read that finds nothing gives `nil`. Use `on_timeout: :error` only for a caller that cannot cope with that; it returns `:projection_timeout`, never a generic failure.
 
+## DSL naming
+
+A macro that defines a module is `def`-prefixed and takes the module's name first, so each definition is a module an editor and a search can find: `defcontract`, `defevent`, `defenum`, `defcommand`, `defcommand_handler`, `defquery`, `defquery_handler`, `defread`, `defspecification`. One word means one thing: an app query is `defquery`, a read repo's read is `defread`. A macro that adds clauses for a module it refers to is not prefixed (`handle`, `publish`, `enrich`), and `defapply` names the function it defines, `apply/2`. A module that holds several such definitions uses the macro, not `defmodule` with `use`.
+
 ## Formatting
 
 A new DSL macro goes in its package's `.formatter.exs` `locals_without_parens`, which the package exports. Host apps list the packages in `import_deps`; they do not copy the list.

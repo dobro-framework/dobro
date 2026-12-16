@@ -7,9 +7,9 @@ defmodule Dobro.App.Enrich do
   Naming another context's records is an application concern (it calls the
   owner's API), so it runs wherever a result is built:
 
-    * a read repo's `defquery` declares `enrich` for the rows it reads
+    * a read repo's `defread` declares `enrich` for the rows it reads
       (`dobro_ecto`, which adds a loader of its own, `from:`);
-    * a query declares `enrich` (`Dobro.App.QueryDefinition.query/2`) for a
+    * a query declares `enrich` (`Dobro.App.QueryDefinition.defquery/2`) for a
       result its handler builds, and its route runs them on that result.
 
   A path walks maps and lists at any depth: `[:provisions, :points]` reaches

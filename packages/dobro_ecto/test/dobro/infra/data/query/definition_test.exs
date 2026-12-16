@@ -39,7 +39,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
       tenant_strategy: :none
 
-    defquery ListItems, type: :list do
+    defread ListItems, type: :list do
       field(:id, filterable: true, sortable: true)
       field(:name)
       field(:identifier, filterable: false)
@@ -77,10 +77,10 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
       tenant_strategy: :none
 
-    defquery(ItemExists, type: :exists)
+    defread(ItemExists, type: :exists)
   end
 
-  test "allows defquery without a do block" do
+  test "allows defread without a do block" do
     assert %Dobro.Infra.Data.Query.Spec{type: :exists} = NoBlockExistsRepo.ItemExists.__spec__()
   end
 
@@ -97,7 +97,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
       tenant_strategy: :none
 
-    defquery GetCategoryFacetValues,
+    defread GetCategoryFacetValues,
       type: :facet,
       as: :get_category_facet_values,
       facets: [:name, :status] do
@@ -146,7 +146,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
       tenant_strategy: :none
 
-    defquery GetItem, type: :one do
+    defread GetItem, type: :one do
       fields([:id, :name])
 
       enrich(:tenant,
@@ -156,7 +156,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       )
     end
 
-    defquery GetOwnOption, type: :one do
+    defread GetOwnOption, type: :one do
       fields([:id, :tenant_id])
 
       enrich(
@@ -166,13 +166,13 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       )
     end
 
-    defquery GetApiOption, type: :one do
+    defread GetApiOption, type: :one do
       fields([:id, :tenant_id])
 
       enrich(key: :tenant_id, into: :tenant, api: {Some.Ports.TenantsApi, :list_tenant_options})
     end
 
-    defquery GetItems, type: :one do
+    defread GetItems, type: :one do
       fields([:id, :name])
 
       enrich([:provisions, [:line, :lines], :amount],
@@ -226,7 +226,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
       tenant_strategy: :none
 
-    defquery GetItem, type: :one do
+    defread GetItem, type: :one do
       fields([:id, :name])
 
       field(:shout, compute: &String.upcase(&1.name), from: [:name])
@@ -253,7 +253,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
     assert_raise ArgumentError, ~r/declares a preload, which lists do not run/, fn ->
       compile_repo!(
         quote do
-          defquery ListItems, type: :list do
+          defread ListItems, type: :list do
             fields([:id])
             preload(:tenant, Dobro.Ecto.Test.Schemas.TenantSchema, fields: [:id, :name])
           end
@@ -268,7 +268,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
       tenant_strategy: :none
 
-    defquery ListItems, type: :list do
+    defread ListItems, type: :list do
       fields([:id])
 
       field(:named,
@@ -326,7 +326,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
                    fn ->
                      compile_repo!(
                        quote do
-                         defquery GetItem, type: :one do
+                         defread GetItem, type: :one do
                            fields([:id])
                            field(:shout, compute: &String.upcase(&1.missing), from: [:missing])
                          end
@@ -339,7 +339,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       assert_raise ArgumentError, ~r/cannot be filterable or sortable; use expr:/, fn ->
         compile_repo!(
           quote do
-            defquery ListItems, type: :list do
+            defread ListItems, type: :list do
               fields([:id, :name])
               field(:shout, compute: &String.upcase(&1.name), from: [:name], sortable: true)
             end
@@ -350,7 +350,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       assert_raise ArgumentError, ~r/:shout cannot be filtered or sorted; use expr:/, fn ->
         compile_repo!(
           quote do
-            defquery ListItems, type: :list, default_order: [asc: :shout] do
+            defread ListItems, type: :list, default_order: [asc: :shout] do
               fields([:id, :name])
               field(:shout, compute: &String.upcase(&1.name), from: [:name])
             end
@@ -361,7 +361,7 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       assert_raise ArgumentError, ~r/:shout cannot be filtered or sorted; use expr:/, fn ->
         compile_repo!(
           quote do
-            defquery ListItems, type: :list do
+            defread ListItems, type: :list do
               fields([:id, :name])
               field(:shout, compute: &String.upcase(&1.name), from: [:name])
               filterable([:name, :shout])
@@ -383,11 +383,11 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
       schema: Dobro.Ecto.Test.Schemas.CategorySchema,
       tenant_strategy: :none
 
-    defquery ListItems, type: :list, as: :custom_list do
+    defread ListItems, type: :list, as: :custom_list do
       fields([:id, :name])
     end
 
-    defquery HiddenList, type: :list, as: false do
+    defread HiddenList, type: :list, as: false do
       fields([:id])
     end
   end
@@ -420,16 +420,16 @@ defmodule Dobro.Infra.Data.Query.DefinitionTest do
         tenant_strategy: :none,
         query_defaults: [owners: [:tenant]]
 
-      defquery DefaultQuery, type: :one do
+      defread DefaultQuery, type: :one do
         fields([:id, :name, :identifier, :tenant_id])
       end
 
-      defquery OverrideQuery, type: :one, owners: [:tenant, :global] do
+      defread OverrideQuery, type: :one, owners: [:tenant, :global] do
         fields([:id, :name, :identifier, :tenant_id])
       end
     end
 
-    test "applies repo defaults to defquery specs" do
+    test "applies repo defaults to defread specs" do
       assert DefaultsTestRepo.__query_defaults__() == [owners: [:tenant]]
       assert DefaultsTestRepo.DefaultQuery.__spec__().owners == [:tenant]
     end

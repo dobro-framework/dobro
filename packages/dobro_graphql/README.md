@@ -27,7 +27,7 @@ end
 
 Dobro GraphQL reads your **application API** module definitions from `dobro_cqrs` — routes, command/query payloads, result contracts, and scope — and generates Absinthe object types, input types, query fields, and mutation fields automatically.
 
-It does **not** read infrastructure `defquery` definitions from read repos. GraphQL fields map to application queries (for example `CategoryQueries.ListCategories`), which in turn delegate to read repo functions.
+It does **not** read infrastructure `defread` definitions from read repos. GraphQL fields map to application queries (for example `CategoryQueries.ListCategories`), which in turn delegate to read repo functions.
 
 Add a route to your API module, recompile, and the corresponding GraphQL field appears.
 
@@ -68,7 +68,7 @@ Exact naming follows the namespace configured in the API module's `:context` opt
 
 ## Queries
 
-GraphQL query fields are generated from **application query routes** in your API module — not from infrastructure `defquery` definitions:
+GraphQL query fields are generated from **application query routes** in your API module — not from infrastructure `defread` definitions:
 
 ```elixir
 # Application route (dobro_cqrs) → GraphQL query field

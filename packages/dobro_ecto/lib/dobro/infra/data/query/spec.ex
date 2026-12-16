@@ -41,7 +41,7 @@ defmodule Dobro.Infra.Data.Query.Spec do
   @doc """
   Resolves an `expr` field source to an `Ecto.Query.DynamicExpr`.
 
-  Compiled `defquery` fields store `{module, fun}` MFA tuples (so dynamics can be
+  Compiled `defread` fields store `{module, fun}` MFA tuples (so dynamics can be
   defined as module functions). Hand-built specs may store a `DynamicExpr` directly.
   """
   def resolve_expr(%Ecto.Query.DynamicExpr{} = expr), do: expr

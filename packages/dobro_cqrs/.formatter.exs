@@ -2,13 +2,13 @@
 # lists this package in `import_deps` formats them without parentheses.
 locals_without_parens = [
   # Commands and queries
-  command: 2,
-  command_handler: 2,
-  command_handler: 3,
-  query: 1,
-  query: 2,
-  query_handler: 2,
-  query_handler: 3,
+  defcommand: 2,
+  defcommand_handler: 2,
+  defcommand_handler: 3,
+  defquery: 1,
+  defquery: 2,
+  defquery_handler: 2,
+  defquery_handler: 3,
   identity: 1,
   identity: 2,
   identity: 3,

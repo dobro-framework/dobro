@@ -15,7 +15,7 @@ defmodule Dobro.Infra.Data.Query.SpreadFieldTest do
       tenant_strategy: :none,
       mappings: [fields: [label: {:spread, name: :name, identifier: :identifier}]]
 
-    defquery GetItem, type: :one, id_field: :label do
+    defread GetItem, type: :one, id_field: :label do
       fields [:id, :label]
     end
   end

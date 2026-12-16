@@ -102,9 +102,9 @@ Delivery is independent of execution: `:inline` + `:outbox` and `:actor` + `:non
 Resolution order (most specific wins):
 
 ```
-1. handle/3 options          (per command)
-2. command_handler options   (per handler module)
-3. config :dobro_cqrs        (application)
+1. handle/3 options            (per command)
+2. defcommand_handler options  (per handler module)
+3. config :dobro_cqrs          (application)
 4. hardcoded defaults
 ```
 
@@ -133,7 +133,7 @@ config :dobro_runtime,
 ### Per-handler override
 
 ```elixir
-command_handler Handler,
+defcommand_handler Handler,
   aggregate: Category,
   execution_strategy: :actor,
   event_delivery_strategy: :none do
@@ -451,7 +451,7 @@ All phases below are implemented.
 
 ### Phase 2 — Macros and overrides ✓
 
-1. Add `execution_strategy`, `persistence_strategy`, `event_delivery_strategy` to `command_handler` and `handle` macros
+1. Add `execution_strategy`, `persistence_strategy`, `event_delivery_strategy` to `defcommand_handler` and `handle` macros
 2. Compile-time check for `:actor` + missing identity
 3. Document override examples
 

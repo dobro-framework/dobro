@@ -17,7 +17,7 @@ defmodule Dobro.Infra.Data.ReadRepo.SoftDeleteTest do
       tenant_strategy: :none,
       soft_delete: [field: :deleted_at]
 
-    defquery GetTemplate, type: :one do
+    defread GetTemplate, type: :one do
       fields [:id, :name]
     end
   end
@@ -28,7 +28,7 @@ defmodule Dobro.Infra.Data.ReadRepo.SoftDeleteTest do
       schema: TemplateSchema,
       tenant_strategy: :none
 
-    defquery GetTemplate, type: :one do
+    defread GetTemplate, type: :one do
       fields [:id, :name]
     end
   end

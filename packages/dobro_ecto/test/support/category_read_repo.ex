@@ -19,12 +19,12 @@ defmodule Dobro.Ecto.Test.CategoryReadRepo do
     tenant_strategy: :none,
     scopes: [:global, :tenant]
 
-  defquery GetCategory, type: :one do
+  defread GetCategory, type: :one do
     fields [:id, :name, :identifier, :deleted_at, :deleted, :status, :tenant_id]
     preload :tenant, Dobro.Ecto.Test.Schemas.TenantSchema, fields: [:id, :name]
   end
 
-  defquery ListCategories, type: :list do
+  defread ListCategories, type: :list do
     fields [:id, :name, :identifier, :deleted_at, :deleted, :status, :tenant_id]
     filterable [:name]
     sortable [:name]

@@ -57,7 +57,7 @@ defmodule Dobro.App.QueryEnrichTest do
   defmodule Queries do
     use Dobro.App.QueryDefinition
 
-    query GetSettings do
+    defquery GetSettings do
       payload do
         field :id, :id
       end
@@ -70,7 +70,7 @@ defmodule Dobro.App.QueryEnrichTest do
         api: {Dobro.App.QueryEnrichTest.PlacesPort, :list_place_options}
     end
 
-    query_handler Handler do
+    defquery_handler Handler do
       handle GetSettings, _query, _context do
         {:ok,
          %{
@@ -154,7 +154,7 @@ defmodule Dobro.App.QueryEnrichTest do
           defmodule Dobro.App.QueryEnrichTest.FromQuery do
             use Dobro.App.QueryDefinition
 
-            query Bad do
+            defquery Bad do
               payload do
                 field :id, :id
               end

@@ -59,7 +59,7 @@ defmodule Dobro.App.Command do
   The identity a create gives the new aggregate, when the command locates its
   aggregate by a natural key (`identity`) rather than by that identity.
 
-      command EnsureTask do
+      defcommand EnsureTask do
         identity do
           field :subject_type, :string
           field :subject_id, :string

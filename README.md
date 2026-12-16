@@ -12,7 +12,7 @@ This monorepo hosts the Hex packages (path deps locally; git/Hex for consumers).
 | [`dobro_spec`](packages/dobro_spec/) | Ports, adapters, adapter registries |
 | [`dobro_schema`](packages/dobro_schema/) | Typed schemas, contracts, validation |
 | [`dobro_domain`](packages/dobro_domain/) | Aggregates, events, value objects |
-| [`dobro_ecto`](packages/dobro_ecto/) | Read/write repos, `defquery`, projections |
+| [`dobro_ecto`](packages/dobro_ecto/) | Read/write repos, `defread`, projections |
 | [`dobro_cqrs`](packages/dobro_cqrs/) | Commands, queries, handlers, public APIs |
 | [`dobro_runtime`](packages/dobro_runtime/) | Aggregate actors, event delivery |
 | [`dobro_graphql`](packages/dobro_graphql/) | Absinthe generation from Dobro APIs (**optional**) |

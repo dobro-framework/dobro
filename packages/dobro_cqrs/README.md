@@ -41,19 +41,19 @@ Dobro has **two distinct query layers**. Confusing them is a common source of er
 
 | Layer | Package | Macro | Defines | Example |
 |-------|---------|-------|---------|---------|
-| **Application query** | `dobro_cqrs` | `query` in `QueryDefinition` | Use-case input (scope, payload) exposed via API/GraphQL | `CategoryQueries.ListCategories` |
-| **Infrastructure query** | `dobro_ecto` | `defquery` in `ReadRepo` | Ecto SQL, joins, filterable/sortable fields | `CategoryReadRepo.list_categories/1` |
+| **Application query** | `dobro_cqrs` | `defquery` in `QueryDefinition` | Use-case input (scope, payload) exposed via API/GraphQL | `CategoryQueries.ListCategories` |
+| **Infrastructure query** | `dobro_ecto` | `defread` in `ReadRepo` | Ecto SQL, joins, filterable/sortable fields | `CategoryReadRepo.list_categories/1` |
 
 They connect through the **query handler**, which maps an application query to a **read repo function name**:
 
 ```elixir
 # Application layer (this package)
-query_handler Handler, repo: CategoryReadRepo do
+defquery_handler Handler, repo: CategoryReadRepo do
   handle ListCategories, :list_categories   # ← repo function atom
 end
 
 # Infrastructure layer (dobro_ecto) — see dobro_ecto README
-defquery ListCategories, type: :list do
+defread ListCategories, type: :list do
   # Ecto query definition ...
 end
 ```
@@ -68,7 +68,7 @@ API route / GraphQL field
   → Query handler (QueryHandler)
       → scope validation (ScopePolicy vs read repo)
       → read repo function (infra adapter)
-          → defquery implementation (Ecto)
+          → defread implementation (Ecto)
   → Result DTO
 ```
 
@@ -128,11 +128,11 @@ defmodule MyApp.Archive.App.CategoryCommands do
     field :identifier, :string
   end
 
-  command CreateCategory do
+  defcommand CreateCategory do
     payload CreateCategoryInput
   end
 
-  command UpdateCategory do
+  defcommand UpdateCategory do
     identity do
       field :id, :id
     end
@@ -140,7 +140,7 @@ defmodule MyApp.Archive.App.CategoryCommands do
     payload UpdateCategoryInput
   end
 
-  command_handler Handler, aggregate: Category do
+  defcommand_handler Handler, aggregate: Category do
     handle CreateCategory, :create, contract: Category.Create
     handle UpdateCategory, :update, contract: Category.Update
   end
@@ -231,20 +231,20 @@ defmodule MyApp.Archive.App.CategoryQueries do
   alias Dobro.App.Types.Query
   alias MyApp.Archive.Ports.CategoryReadRepo
 
-  query GetCategory do
+  defquery GetCategory do
     payload do
       field :id, :id, required: true
     end
   end
 
-  query ListCategories do
+  defquery ListCategories do
     payload do
       field :tenant_id, :id
       field :query, Query
     end
   end
 
-  query_handler Handler, repo: CategoryReadRepo do
+  defquery_handler Handler, repo: CategoryReadRepo do
     handle GetCategory, :get_category
     handle ListCategories, :list_categories
   end
@@ -258,7 +258,7 @@ An application query module (for example `CategoryQueries.ListCategories`) is a 
 - **`scope`** — who can run this query and under what tenant rules
 - **`payload`** — the input fields the caller provides (IDs, filters, pagination wrapper)
 
-It does **not** contain SQL, Ecto bindings, joins, or `filterable`/`sortable` declarations. Those belong to the infrastructure `defquery` in [dobro_ecto](https://hexdocs.pm/dobro_ecto).
+It does **not** contain SQL, Ecto bindings, joins, or `filterable`/`sortable` declarations. Those belong to the infrastructure `defread` in [dobro_ecto](https://hexdocs.pm/dobro_ecto).
 
 ### List query pagination and filtering
 
@@ -267,7 +267,7 @@ For paginated lists, include `Dobro.App.Types.Query` on the application query pa
 ```elixir
 alias Dobro.App.Types.Query
 
-query ListCategories do
+defquery ListCategories do
   payload do
     field :tenant_id, :id          # application-level filter
     field :query, Query            # page, page_size, filters, order
@@ -284,33 +284,33 @@ end
 | `:filters` | List of `%{field, op, value}` filter clauses |
 | `:order` | List of `%{field, direction}` sort clauses |
 
-The query handler converts the application query struct to a plain map (`DTO.to_dto/1`) and passes it to the repo function. The infrastructure `defquery` interprets `args[:query]` against its declared `filterable` and `sortable` fields.
+The query handler converts the application query struct to a plain map (`DTO.to_dto/1`) and passes it to the repo function. The infrastructure `defread` interprets `args[:query]` against its declared `filterable` and `sortable` fields.
 
 ### Exists and custom queries
 
-Not every read goes through `defquery`. Read repos can expose plain functions for simple checks:
+Not every read goes through `defread`. Read repos can expose plain functions for simple checks:
 
 ```elixir
 # Application query
-query OfficeExistsForTenant do
+defquery OfficeExistsForTenant do
   payload do
     field :tenant_id, :id, required: true
   end
 end
 
-query_handler Handler, repo: OfficeReadRepo do
+defquery_handler Handler, repo: OfficeReadRepo do
   handle OfficeExistsForTenant, :office_exists_for_tenant?
 end
 ```
 
 ```elixir
-# Infrastructure adapter (dobro_ecto) — custom function, no defquery
+# Infrastructure adapter (dobro_ecto) — custom function, no defread
 def office_exists_for_tenant?(_input, %Context{} = context) do
   schema() |> exists?(context: context)
 end
 ```
 
-The handler always references a **repo function atom** — whether generated by `defquery` or written by hand.
+The handler always references a **repo function atom** — whether generated by `defread` or written by hand.
 
 ---
 
@@ -319,7 +319,7 @@ The handler always references a **repo function atom** — whether generated by 
 Query handlers validate scope, call the read repo, and return results.
 
 ```elixir
-query_handler Handler, repo: CategoryReadRepo do
+defquery_handler Handler, repo: CategoryReadRepo do
   handle GetCategory, :get_category
   handle ListCategories, :list_categories
 end
@@ -343,7 +343,7 @@ When an `ExecutionContext` with field selection is present (from GraphQL), it is
 For queries that compose multiple repo calls or apply application logic, use a custom `handle` block:
 
 ```elixir
-query_handler Handler, repo: CategoryReadRepo do
+defquery_handler Handler, repo: CategoryReadRepo do
   handle GetCategory, :get_category
   handle ListCategories, :list_categories
 
@@ -364,11 +364,11 @@ end
 
 A result names the records it refers to by id from their owners, through `enrich` (`Dobro.App.Enrich`): beside each id it puts the owner's option for it, batched into one call per loader. Declare it where the result is built:
 
-- a read repo's `defquery` declares `enrich` for the rows it reads (`dobro_ecto`, which also offers `from: {ReadRepo, QueryModule}`);
-- a query whose handler builds its result (no `defquery` returns it whole) declares `enrich` beside its payload. Its route runs them on the handler's result, as far as the request selects them, before casting it.
+- a read repo's `defread` declares `enrich` for the rows it reads (`dobro_ecto`, which also offers `from: {ReadRepo, QueryModule}`);
+- a query whose handler builds its result (no `defread` returns it whole) declares `enrich` beside its payload. Its route runs them on the handler's result, as far as the request selects them, before casting it.
 
 ```elixir
-query GetSettingsForEdit do
+defquery GetSettingsForEdit do
   payload do
     field :kind, SettingsKind, required: true
   end
@@ -407,7 +407,7 @@ defmodule MyApp.Archive.Infra.CategoryReadRepo do
     schema: MyApp.Archive.CategorySchema,
     scopes: [:global]
 
-  defquery ListCategories, type: :list do
+  defread ListCategories, type: :list do
     join :tenant, type: :left do
       field :tenant_name, :name, filterable: true, sortable: true
     end
@@ -421,7 +421,7 @@ defmodule MyApp.Archive.Infra.CategoryReadRepo do
     end
   end
 
-  defquery GetCategory, type: :one do
+  defread GetCategory, type: :one do
     preload :tenant, MyApp.Tenants.TenantSchema, fields: [:id, :name]
   end
 end
@@ -446,7 +446,7 @@ defmodule MyApp.Archive.App.CategoryQueries do
     field :items, list_of(Category)
   end
 
-  query GetCategory do
+  defquery GetCategory do
     payload do
       field :id, :id, required: true
     end
@@ -454,7 +454,7 @@ defmodule MyApp.Archive.App.CategoryQueries do
     result Category
   end
 
-  query ListCategories do
+  defquery ListCategories do
     payload do
       field :tenant_id, :id
       field :query, Query
@@ -463,7 +463,7 @@ defmodule MyApp.Archive.App.CategoryQueries do
     result CategoryList
   end
 
-  query_handler Handler, repo: CategoryReadRepo do
+  defquery_handler Handler, repo: CategoryReadRepo do
     handle GetCategory, :get_category
     handle ListCategories, :list_categories
   end
@@ -547,7 +547,7 @@ API modules are port adapters. Invoke them directly or expose via GraphQL throug
 | `Dobro.App.Types.Filter` | Single filter clause (`field`, `op`, `value`) |
 | `Dobro.App.Types.Sort` | Sort clause (`field`, `direction`) |
 
-These types appear on **application query payloads and API result contracts**. Infrastructure `defquery` modules declare which fields accept filters and sorts.
+These types appear on **application query payloads and API result contracts**. Infrastructure `defread` modules declare which fields accept filters and sorts.
 
 ---
 
@@ -581,13 +581,13 @@ See [Command Strategies RFC](command-strategies.html) for override and combinati
 | `Dobro.App.Types` | Shared Query, Pagination, Identified, Deleted, Filter, Sort types |
 | `Dobro.Cqrs.Config` | Strategy configuration |
 
-Scope, scope policy, and event handlers live in [dobro_domain](https://hexdocs.pm/dobro_domain). Infrastructure `defquery` lives in [dobro_ecto](https://hexdocs.pm/dobro_ecto).
+Scope, scope policy, and event handlers live in [dobro_domain](https://hexdocs.pm/dobro_domain). Infrastructure `defread` lives in [dobro_ecto](https://hexdocs.pm/dobro_ecto).
 
 ---
 
 ## Related packages
 
-- [dobro_ecto](https://hexdocs.pm/dobro_ecto) — read/write repos and **infrastructure** `defquery` definitions
+- [dobro_ecto](https://hexdocs.pm/dobro_ecto) — read/write repos and **infrastructure** `defread` definitions
 - [dobro_domain](https://hexdocs.pm/dobro_domain) — aggregates invoked by command handlers
 - [dobro_runtime](https://hexdocs.pm/dobro_runtime) — aggregate actors and PubSub (optional)
 - [dobro_graphql](https://hexdocs.pm/dobro_graphql) — expose API routes over Absinthe

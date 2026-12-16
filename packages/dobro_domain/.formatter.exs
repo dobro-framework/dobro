@@ -16,6 +16,10 @@ locals_without_parens = [
   invariant: 1,
   definvariant: 2,
 
+  # Specifications
+  defspecification: 2,
+  defspecification: 3,
+
   # Events
   defevent: 2,
   payload: 1,

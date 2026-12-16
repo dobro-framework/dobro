@@ -84,7 +84,7 @@ defmodule Dobro.Infra.Data.ReadRepo do
   @doc """
   Returns query defaults from `use ReadRepo` options.
 
-  Set via `query_defaults: [owners: [:tenant]]` (overridable per `defquery`).
+  Set via `query_defaults: [owners: [:tenant]]` (overridable per `defread`).
   """
   def query_defaults(opts), do: Keyword.get(opts, :query_defaults, [])
 

@@ -1,9 +1,9 @@
 # Used by "mix format". The DSL calls below are exported, so an app that
 # lists this package in `import_deps` formats them without parentheses.
 locals_without_parens = [
-  # Read-repo queries (defquery and the calls its block takes)
-  defquery: 2,
-  defquery: 3,
+  # Read-repo queries (defread and the calls its block takes)
+  defread: 2,
+  defread: 3,
   fields: 1,
   field: 2,
   field: 3,

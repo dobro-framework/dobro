@@ -592,16 +592,16 @@ Event payloads often use primitive types (`:string`) even when the aggregate use
 
 ## Specifications
 
-Specifications express preconditions that must hold **before** a command executes. Unlike invariants (checked after events are applied), specifications can read external state through ports:
+Specifications express preconditions that must hold **before** a command executes. Unlike invariants (checked after events are applied), specifications can read external state through ports. Declare each with `defspecification Name, opts do … end` in a module that holds them (`use Dobro.Domain.SpecificationDefinition`); the options are `Dobro.Domain.Specification`'s:
 
 ```elixir
 defmodule MyApp.Specifications do
-  defmodule TemplateIdentifierMustBeUnique do
-    use Dobro.Domain.Specification,
-      ports: [MyApp.Ports.TemplateReadRepo],
-      reason: :template_identifier_must_be_unique,
-      description: "Template identifier must be unique"
+  use Dobro.Domain.SpecificationDefinition
 
+  defspecification TemplateIdentifierMustBeUnique,
+    ports: [MyApp.Ports.TemplateReadRepo],
+    reason: :template_identifier_must_be_unique,
+    description: "Template identifier must be unique" do
     # Pattern match on the command contract
     def satisfied_by?(%{contract: %{identifier: id, tenant_id: tenant_id}}) do
       !template_read_repo().template_identifier_exists?(%{

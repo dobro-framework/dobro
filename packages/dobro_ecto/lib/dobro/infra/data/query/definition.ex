@@ -2,12 +2,12 @@ defmodule Dobro.Infra.Data.Query.Definition do
   @moduledoc """
   DSL for defining read-repository queries.
 
-      defquery GetCategory, type: :one do
+      defread GetCategory, type: :one do
         fields [:id, :name, :identifier, :tenant_id]
         preload :tenant, TenantSchema, fields: [:id, :name]
       end
 
-      defquery GetEntry, type: :one do
+      defread GetEntry, type: :one do
         fields [:id, :tenant_id, :data, :name, :import_id]
 
         preload :import, ImportSchema do
@@ -15,7 +15,7 @@ defmodule Dobro.Infra.Data.Query.Definition do
         end
       end
 
-      defquery ListCategories, type: :list do
+      defread ListCategories, type: :list do
         fields [:id, :name, :identifier, :tenant_id]
 
         join :tenant, type: :left do
@@ -100,7 +100,7 @@ defmodule Dobro.Infra.Data.Query.Definition do
   Prefer `api: {Port, :route}` for a record another context owns: its API route
   takes `ids` and returns `%{items: [%{id: ...} | ...]}`, and runs as the system
   actor, so the owner keeps how its records are named. Use `from: {ReadRepo,
-  QueryModule}` for a list-by-ids defquery of the context's own (`args.ids` →
+  QueryModule}` for a list-by-ids defread of the context's own (`args.ids` →
   `%{items: [%{id: ...} | ...]}`), and `with: {Mod, :fun}` for custom
   `fun(ids, context) :: %{id => value}` loaders. Multiple enrich decls that
   share the same loader are coalesced into one call.
@@ -120,7 +120,7 @@ defmodule Dobro.Infra.Data.Query.Definition do
 
   defmacro __using__(_opts) do
     quote do
-      import Dobro.Infra.Data.Query.Definition, only: [defquery: 2, defquery: 3]
+      import Dobro.Infra.Data.Query.Definition, only: [defread: 2, defread: 3]
 
       Module.register_attribute(__MODULE__, :dobro_read_queries, accumulate: true)
       @before_compile Dobro.Infra.Data.Query.Definition
@@ -147,28 +147,28 @@ defmodule Dobro.Infra.Data.Query.Definition do
   The `do` block is optional when the query needs no field/join/query
   declarations — for example a default `:exists` check against the repo schema:
 
-      defquery OfficeExistsForTenant, type: :exists
+      defread OfficeExistsForTenant, type: :exists
   """
-  defmacro defquery(name, opts, do: block) when is_list(opts) do
-    expand_defquery(name, opts, block, __CALLER__)
+  defmacro defread(name, opts, do: block) when is_list(opts) do
+    expand_defread(name, opts, block, __CALLER__)
   end
 
-  defmacro defquery(name, opts) when is_list(opts) do
+  defmacro defread(name, opts) when is_list(opts) do
     cond do
       Keyword.has_key?(opts, :do) ->
         raise ArgumentError,
-              "defquery requires a :type option, e.g. defquery MyQuery, type: :list do"
+              "defread requires a :type option, e.g. defread MyQuery, type: :list do"
 
       Keyword.has_key?(opts, :type) ->
-        expand_defquery(name, opts, nil, __CALLER__)
+        expand_defread(name, opts, nil, __CALLER__)
 
       true ->
         raise ArgumentError,
-              "defquery requires a :type option, e.g. defquery MyQuery, type: :exists"
+              "defread requires a :type option, e.g. defread MyQuery, type: :exists"
     end
   end
 
-  defp expand_defquery(name, opts, block, env) do
+  defp expand_defread(name, opts, block, env) do
     repo = env.module
     opts = merge_query_opts(repo, opts)
     type = Keyword.fetch!(opts, :type)

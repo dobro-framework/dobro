@@ -1,6 +1,6 @@
 # Dobro Ecto
 
-Ecto-backed read and write repositories, the **`defquery` infrastructure DSL**, projection support, and aggregate persistence helpers.
+Ecto-backed read and write repositories, the **`defread` infrastructure DSL**, projection support, and aggregate persistence helpers.
 
 This package is the **infrastructure layer** for data access. It implements how reads and writes are executed in PostgreSQL (or any Ecto-supported database). Application use cases — commands and queries exposed to callers — are defined in [dobro_cqrs](https://hexdocs.pm/dobro_cqrs).
 
@@ -40,7 +40,7 @@ Dobro separates **what** can be queried from **how** it is queried.
 | Layer | Package | Defines | Example |
 |-------|---------|---------|---------|
 | **Application query** | `dobro_cqrs` | Use-case input: scope, payload fields | `CategoryQueries.ListCategories` |
-| **Infrastructure query** | `dobro_ecto` (this package) | Ecto SQL via `defquery` | `CategoryReadRepo.list_categories/1` |
+| **Infrastructure query** | `dobro_ecto` (this package) | Ecto SQL via `defread` | `CategoryReadRepo.list_categories/1` |
 
 Application query handlers call repo functions by name:
 
@@ -49,7 +49,7 @@ Application query handlers call repo functions by name:
 handle ListCategories, :list_categories
 
 # dobro_ecto — defaults to list_categories/1 from the module name
-defquery ListCategories, type: :list do
+defread ListCategories, type: :list do
   ...
 end
 ```
@@ -113,10 +113,10 @@ CategoryReadRepo.adapter().list_categories(%{tenant_id: 1, query: query_map})
 | `:schema` | Root Ecto schema module |
 | `:scopes` | Allowed scope modes — `[:global]`, `[:tenant]`, or both |
 | `:tenant_strategy` | `:tenant_id`, `:schema`, or `nil` |
-| `:query_defaults` | Default options for all queries on this repo, e.g. `[include_global: false]` — overridden per `defquery` |
+| `:query_defaults` | Default options for all queries on this repo, e.g. `[include_global: false]` — overridden per `defread` |
 | `:context_mode` | `:tenant` (requires context on every call) or `:none` |
 
-Per-query `defquery` options take precedence over repo defaults. Example for a strictly tenant-scoped repo:
+Per-query `defread` options take precedence over repo defaults. Example for a strictly tenant-scoped repo:
 
 ```elixir
 use Dobro.Infra.Data.ReadRepo,
@@ -125,7 +125,7 @@ use Dobro.Infra.Data.ReadRepo,
   tenant_strategy: :tenant_id,
   query_defaults: [include_global: false]
 
-defquery ListEntries, type: :list do
+defread ListEntries, type: :list do
   fields [:id, :tenant_id, :name, :reference, :date_time]
   # inherits include_global: false
 end
@@ -133,16 +133,16 @@ end
 
 ---
 
-## Infrastructure queries (`defquery`)
+## Infrastructure queries (`defread`)
 
-`defquery` is declared **inside a read repo module**. It generates a repo function (defaulting from the query module name; override with `:as`) that executes an Ecto query with optional filtering, sorting, pagination, joins, and preloads.
+`defread` is declared **inside a read repo module**. It generates a repo function (defaulting from the query module name; override with `:as`) that executes an Ecto query with optional filtering, sorting, pagination, joins, and preloads.
 
-This is **not** the same as `query` in `Dobro.App.QueryDefinition` — that macro defines application-layer use cases in `dobro_cqrs`.
+This is **not** the same as `defquery` in `Dobro.App.QueryDefinition` — that macro defines application-layer use cases in `dobro_cqrs`.
 
 ### List query
 
 ```elixir
-defquery ListCategories, type: :list do
+defread ListCategories, type: :list do
   fields [:id, :name, :identifier, :tenant_id]
 
   join :tenant, type: :left do
@@ -163,7 +163,7 @@ Generates `list_categories/1` (or `/2` with context). The handler calls this fun
 ### Single-record query
 
 ```elixir
-defquery GetCategory, type: :one do
+defread GetCategory, type: :one do
   fields [:id, :name, :identifier, :tenant_id]
   preload :tenant, MyApp.Tenants.TenantSchema, fields: [:id, :name]
 end
@@ -176,7 +176,7 @@ Looks up by identity fields on the payload (for example `id`). Returns `{:ok, re
 Association preloads for `:one` queries:
 
 ```elixir
-defquery GetCategory, type: :one do
+defread GetCategory, type: :one do
   fields [:id, :name, :identifier, :tenant_id]
   preload :tenant, TenantShadowSchema, fields: [:id, :name]
 end
@@ -185,7 +185,7 @@ end
 Nested preloads:
 
 ```elixir
-defquery GetEntry, type: :one do
+defread GetEntry, type: :one do
   fields [:id, :tenant_id, :data, :name, :import_id]
 
   preload :import, ImportSchema do
@@ -203,7 +203,7 @@ When a `Dobro.App.Selection` is present (from GraphQL), joins and root columns a
 ### Exists query
 
 ```elixir
-defquery CategoryExists, type: :exists do
+defread CategoryExists, type: :exists do
   query fn args, _context ->
     from(c in schema(), as: :category)
     |> where([c], c.identifier == ^args[:identifier])
@@ -215,7 +215,7 @@ Returns a boolean. When the default “any row in the repo schema” check is en
 (tenant scoping comes from the read-repo strategy/context), omit the `do` block:
 
 ```elixir
-defquery OfficeExistsForTenant, type: :exists
+defread OfficeExistsForTenant, type: :exists
 ```
 
 ### Query types
@@ -226,7 +226,7 @@ defquery OfficeExistsForTenant, type: :exists
 | `:one` | Single record by identity fields |
 | `:exists` | Boolean existence check |
 
-### `defquery` options
+### `defread` options
 
 | Option | Purpose |
 |--------|---------|
@@ -242,7 +242,7 @@ defquery OfficeExistsForTenant, type: :exists
 Join related tables through Ecto associations — no manual `on:` clauses:
 
 ```elixir
-defquery ListMappings, type: :list do
+defread ListMappings, type: :list do
   fields [:id, :tenant_id, :template_id, :name]
 
   join :tenant, type: :inner do
@@ -275,7 +275,7 @@ end
 Project, filter, and sort on computed SQL expressions — for example keys inside a JSON/embed column:
 
 ```elixir
-defquery ListOffices, type: :list do
+defread ListOffices, type: :list do
   fields [:id, :name, :office_group_id]
 
   field :abbreviation,
@@ -336,7 +336,7 @@ ReadRepo.Context.new(tenant: tenant, selection: selection)
 
 ## Custom repo functions
 
-Not every read requires `defquery`. Implement plain functions for simple operations:
+Not every read requires `defread`. Implement plain functions for simple operations:
 
 ```elixir
 defmodule MyApp.Offices.Infra.OfficeReadRepo do
@@ -500,7 +500,7 @@ Event enrichment lives in `dobro_cqrs` (`Dobro.App.Command.EventEnrichment`). Pe
 |--------|------|
 | `Dobro.Infra.Data.ReadRepo` | Read repo macro |
 | `Dobro.Infra.Data.WriteRepo` | Write repo macro |
-| `Dobro.Infra.Data.Query.Definition` | **`defquery` compiler (infrastructure)** |
+| `Dobro.Infra.Data.Query.Definition` | **`defread` compiler (infrastructure)** |
 | `Dobro.Query.List` | List query execution engine |
 | `Dobro.App.Projector` | Event projection macro |
 | `Dobro.Tenant.Resolver` | Schema-prefix tenant behaviour |

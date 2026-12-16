@@ -30,8 +30,8 @@ defmodule Dobro.App.Query do
 
   @doc """
   Names the records the query's result refers to by id, for a result its
-  handler builds (a read repo's `defquery` declares its own): the same
-  declaration as a `defquery`'s, run by the query's route on the handler's
+  handler builds (a read repo's `defread` declares its own): the same
+  declaration as a `defread`'s, run by the query's route on the handler's
   result, before it is cast. See `Dobro.App.Enrich`.
 
       enrich [[:effective, :overrides]],

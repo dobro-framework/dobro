@@ -23,7 +23,7 @@ defmodule Dobro.App.CommandDefinition do
   @doc """
   Macro for defining a command
   """
-  defmacro command(module_name, do: block) do
+  defmacro defcommand(module_name, do: block) do
     quote do
       defmodule unquote(module_name) do
         use Dobro.App.Definition
@@ -38,7 +38,7 @@ defmodule Dobro.App.CommandDefinition do
   @doc """
   Macro for defining a command handler
   """
-  defmacro command_handler(module_name, opts \\ [], do: block) do
+  defmacro defcommand_handler(module_name, opts \\ [], do: block) do
     quote do
       defmodule unquote(module_name) do
         use Dobro.App.CommandHandler, unquote(opts)

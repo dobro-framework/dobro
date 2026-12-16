@@ -151,7 +151,7 @@ defmodule Dobro.Infra.Data.Query.Compiler do
 
     if MapSet.size(facets) == 0 do
       raise ArgumentError,
-            "defquery type: :facet requires facets: [:field, ...] — columns clients may request via args.field"
+            "defread type: :facet requires facets: [:field, ...] — columns clients may request via args.field"
     end
 
     filterable = finalize_queryable(config, :filterable)
@@ -241,7 +241,7 @@ defmodule Dobro.Infra.Data.Query.Compiler do
     case Keyword.get(opts, :schema) do
       nil ->
         Module.get_attribute(env.module, :read_repo_schema) ||
-          raise "defquery requires schema: or use Dobro.Infra.Data.ReadRepo, schema: to set a default"
+          raise "defread requires schema: or use Dobro.Infra.Data.ReadRepo, schema: to set a default"
 
       schema ->
         Macro.expand(schema, env)
@@ -276,7 +276,7 @@ defmodule Dobro.Infra.Data.Query.Compiler do
     {join_fields, field_config, field_expr_defs} = compile_join_fields(join_block, join_name, ctx)
 
     if Enum.any?(joins, &(&1.name == join_name)) do
-      raise ArgumentError, "duplicate join #{inspect(join_name)} in defquery"
+      raise ArgumentError, "duplicate join #{inspect(join_name)} in defread"
     end
 
     {
@@ -641,7 +641,7 @@ defmodule Dobro.Infra.Data.Query.Compiler do
 
   defp ensure_fields!(fields, type) when map_size(fields) == 0 do
     raise ArgumentError,
-          "defquery type: #{inspect(type)} requires at least one field — declare with field/1, fields/1, or join field/1"
+          "defread type: #{inspect(type)} requires at least one field — declare with field/1, fields/1, or join field/1"
   end
 
   defp ensure_fields!(_fields, _type), do: :ok

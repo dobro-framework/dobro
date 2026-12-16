@@ -2,9 +2,9 @@ defmodule Dobro.App.QueryCoverage do
   @moduledoc """
   Checks that every field a query returns is one its read query declares.
 
-  A query handler's `handle Query, :repo_fn` runs the read repo's `defquery`
+  A query handler's `handle Query, :repo_fn` runs the read repo's `defread`
   behind `repo_fn`, and the result is cast to `Query`'s result contract. A
-  contract field the defquery does not declare (as a field, computed field,
+  contract field the defread does not declare (as a field, computed field,
   preload, enrichment or mapping) comes back nil, for some callers or all. Run
   this from a test:
 
@@ -13,7 +13,7 @@ defmodule Dobro.App.QueryCoverage do
         assert Dobro.App.QueryCoverage.gaps(:my_app) == []
       end
 
-  Handlers whose repo function is not a defquery (hand-written reads, block
+  Handlers whose repo function is not a defread (hand-written reads, block
   handlers) are not checked.
   """
 

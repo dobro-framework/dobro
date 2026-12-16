@@ -8,7 +8,7 @@ Dobro is a modular Elixir framework for building domain-driven, CQRS-oriented ap
 
 **Hexagonal boundaries.** Domain and application code depend on ports (interfaces). Infrastructure implements adapters and registers them at compile time. Tests swap in Mox doubles without changing business logic.
 
-**CQRS separation.** Commands mutate state through aggregates and write repositories. Queries read through dedicated read repositories and never touch the write model directly. Application queries (in `dobro_cqrs`) define use-case inputs; infrastructure queries (`defquery` in `dobro_ecto`) define how those reads are executed in SQL.
+**CQRS separation.** Commands mutate state through aggregates and write repositories. Queries read through dedicated read repositories and never touch the write model directly. Application queries (in `dobro_cqrs`) define use-case inputs; infrastructure queries (`defread` in `dobro_ecto`) define how those reads are executed in SQL.
 
 **Progressive adoption.** Each package stands alone. Add persistence, handlers, runtime actors, or GraphQL only when you need them.
 
@@ -55,7 +55,7 @@ flowchart TB
 | [dobro_spec](dobro_spec/) | Ports, adapters, adapter registries, and shared configuration |
 | [dobro_schema](dobro_schema/) | Typed schemas, validation pipelines, and input contracts |
 | [dobro_domain](dobro_domain/) | Aggregates, entities, value objects, domain events, specifications, and execution context |
-| [dobro_ecto](dobro_ecto/) | Ecto read/write repositories, the `defquery` DSL, and projections |
+| [dobro_ecto](dobro_ecto/) | Ecto read/write repositories, the `defread` DSL, and projections |
 | [dobro_cqrs](dobro_cqrs/) | Commands, queries, handlers, scope policy, and public API definitions |
 | [dobro_runtime](dobro_runtime/) | OTP runtime for aggregate actors, event delivery, and concurrent command execution |
 | [dobro_graphql](dobro_graphql/) | Absinthe schema generation from Dobro API modules (optional) |
@@ -195,7 +195,7 @@ defmodule MyApp.Users.Infra.UserWriteRepo do
 end
 ```
 
-**Read repo** — infrastructure queries (`defquery`) backing application queries:
+**Read repo** — infrastructure queries (`defread`) backing application queries:
 
 ```elixir
 defmodule MyApp.Users.Infra.UserReadRepo do
@@ -204,13 +204,13 @@ defmodule MyApp.Users.Infra.UserReadRepo do
     schema: MyApp.Users.Infra.UserSchema,
     scopes: [:tenant]
 
-  defquery ListUsers, type: :list do
+  defread ListUsers, type: :list do
     filterable [:email, :name]
     sortable [:email, :name]
     query fn _args, _context -> from u in schema(), as: :user end
   end
 
-  defquery GetUser, type: :one
+  defread GetUser, type: :one
 end
 ```
 
@@ -221,14 +221,14 @@ defmodule MyApp.Users.App.UserCommands do
   use Dobro.App.CommandDefinition
   alias MyApp.Users.Domain.User
 
-  command RegisterUser do
+  defcommand RegisterUser do
     payload do
       field :email, :string, required: true
       field :name, :string, required: true
     end
   end
 
-  command_handler Handler, aggregate: User do
+  defcommand_handler Handler, aggregate: User do
     handle RegisterUser, :register, contract: User.Register
   end
 end
@@ -236,7 +236,7 @@ end
 
 ### 5. Define application queries and handlers (`dobro_cqrs`)
 
-Application queries define use-case inputs. They delegate to infrastructure repo functions — **not** `defquery`:
+Application queries define use-case inputs. They delegate to infrastructure repo functions — **not** `defread`:
 
 ```elixir
 defmodule MyApp.Users.App.UserQueries do
@@ -244,19 +244,19 @@ defmodule MyApp.Users.App.UserQueries do
   alias Dobro.App.Types.Query
   alias MyApp.Ports.UserReadRepo
 
-  query GetUser do
+  defquery GetUser do
     payload do
       field :id, :id, required: true
     end
   end
 
-  query ListUsers do
+  defquery ListUsers do
     payload do
       field :query, Query
     end
   end
 
-  query_handler Handler, repo: UserReadRepo do
+  defquery_handler Handler, repo: UserReadRepo do
     handle GetUser, :get_user              # matches repo function (default from query module)
     handle ListUsers, :list_users
   end

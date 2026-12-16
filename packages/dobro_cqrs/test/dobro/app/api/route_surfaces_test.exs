@@ -7,12 +7,12 @@ defmodule Dobro.App.Api.RouteSurfacesTest do
   defmodule Queries do
     use Dobro.App.QueryDefinition
 
-    query Ping do
+    defquery Ping do
       payload do: nil
       result :boolean
     end
 
-    query_handler Handler do
+    defquery_handler Handler do
       handle Ping, query, _context do
         pipeline(query) |> put_result(true) |> finalize(:result)
       end

@@ -12,7 +12,7 @@ defmodule Dobro.App.QueryResultTest do
       field :name, :string
     end
 
-    query GetItem do
+    defquery GetItem do
       payload do
         field :id, :id, required: true
       end
@@ -20,16 +20,16 @@ defmodule Dobro.App.QueryResultTest do
       result Item
     end
 
-    query Flag do
+    defquery Flag do
       payload do: nil
       result :boolean
     end
 
-    query Untyped do
+    defquery Untyped do
       payload do: nil
     end
 
-    query_handler Handler do
+    defquery_handler Handler do
       handle GetItem, query, _context do
         pipeline(query)
         |> put_result(%{id: query.id, name: "Widget"})

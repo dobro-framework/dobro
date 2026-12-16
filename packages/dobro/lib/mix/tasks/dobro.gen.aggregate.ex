@@ -231,13 +231,13 @@ if Code.ensure_loaded?(Igniter) do
       #{input_fields}
       end
 
-      command Create#{meta.aggregate_name} do
+      defcommand Create#{meta.aggregate_name} do
         description "Create a #{meta.singular}."
         payload Create#{meta.aggregate_name}Input
         result Create#{meta.aggregate_name}Result
       end
 
-      command Update#{meta.aggregate_name} do
+      defcommand Update#{meta.aggregate_name} do
         description "Update a #{meta.singular}."
         identity do
           field :id, :id
@@ -246,7 +246,7 @@ if Code.ensure_loaded?(Igniter) do
         result Types.Identified
       end
 
-      command Delete#{meta.aggregate_name} do
+      defcommand Delete#{meta.aggregate_name} do
         description "Delete a #{meta.singular}."
         identity do
           field :id, :id
@@ -254,7 +254,7 @@ if Code.ensure_loaded?(Igniter) do
         result Types.Deleted
       end
 
-      command_handler Handler, aggregate: #{meta.aggregate_name} do
+      defcommand_handler Handler, aggregate: #{meta.aggregate_name} do
         handle Create#{meta.aggregate_name}, :create, contract: #{meta.aggregate_name}.Create
         handle Update#{meta.aggregate_name}, :update, contract: #{meta.aggregate_name}.Update
         handle Delete#{meta.aggregate_name}, :delete, contract: #{meta.aggregate_name}.Delete
@@ -304,7 +304,7 @@ if Code.ensure_loaded?(Igniter) do
         field :items, list_of(#{meta.aggregate_name}ListItem)
       end
 
-      query Get#{meta.aggregate_name} do
+      defquery Get#{meta.aggregate_name} do
         description "Fetch a #{meta.singular} by id."
         payload do
       #{tenant_payload}
@@ -313,7 +313,7 @@ if Code.ensure_loaded?(Igniter) do
         result #{meta.aggregate_name}
       end
 
-      query List#{meta.list_name} do
+      defquery List#{meta.list_name} do
         description "List #{meta.table}."
         payload do
       #{tenant_payload}
@@ -322,7 +322,7 @@ if Code.ensure_loaded?(Igniter) do
         result #{meta.aggregate_name}List
       end
 
-      query_handler Handler, repo: #{meta.aggregate_name}ReadRepo do
+      defquery_handler Handler, repo: #{meta.aggregate_name}ReadRepo do
         handle Get#{meta.aggregate_name}, :get_#{meta.singular}
         handle List#{meta.list_name}, :list_#{meta.table}
       end
@@ -431,11 +431,11 @@ if Code.ensure_loaded?(Igniter) do
         port: #{inspect(port)},
         schema: #{meta.aggregate_name}Schema#{tenant_opts}
 
-      defquery Get#{meta.aggregate_name}, type: :one do
+      defread Get#{meta.aggregate_name}, type: :one do
         fields [:id, #{field_list}]
       end
 
-      defquery List#{meta.list_name}, type: :list do
+      defread List#{meta.list_name}, type: :list do
         fields [:id, #{field_list}]
       end
       """)
