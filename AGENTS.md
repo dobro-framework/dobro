@@ -56,7 +56,10 @@ Domain event streams stay per aggregate. Integration topics stay per bounded con
 
 ## DSL naming
 
-A macro that defines a module is `def`-prefixed and takes the module's name first, so each definition is a module an editor and a search can find: `defcontract`, `defevent`, `defenum`, `defcommand`, `defcommand_handler`, `defquery`, `defquery_handler`, `defread`, `defspecification`. One word means one thing: an app query is `defquery`, a read repo's read is `defread`. A macro that adds clauses for a module it refers to is not prefixed (`handle`, `publish`, `enrich`), and `defapply` names the function it defines, `apply/2`. A module that holds several such definitions uses the macro, not `defmodule` with `use`.
+A macro that defines a module or a function is `def`-prefixed, as Elixir's own are (`defdelegate`, `defguard`). One that defines a module takes the module's name first, so each definition is a module an editor and a search can find: `defcontract`, `defevent`, `defenum`, `defcommand`, `defcommand_handler`, `defquery`, `defquery_handler`, `defread`, `defspecification`. One that defines a function is named after it or takes its head: `defapply Event` is a clause of `apply/2` beside hand-written `def apply` clauses, and `definvariant name(state)` defines `name/1` and registers it. A macro that declares or registers something is not prefixed: `handle` (routing a command or query), `publish`, `enrich`, `invariant :name` (registering a function already defined). One word means one thing: an app query is `defquery`, a read repo's read is `defread`. A module that holds several definitions uses the macro, not `defmodule` with `use`.
+
+A behaviour's callback whose body is the user's, and which nothing needs to register, is a plain `def` (`satisfied_by?/1`, an event handler's `handle/1`). A macro is for what Dobro registers or writes itself. Dobro adds a default clause only when it is real behaviour, as an event handler ignores the events it does not match; it never stands in for the user's callback with one that raises, so a missing callback is a compile warning, not a failure at run time.
+
 
 ## Formatting
 

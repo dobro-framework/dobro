@@ -9,6 +9,9 @@ defmodule Dobro.Domain.Specification do
   They are useful when an invariant requires access to information outside the scope
   of a single aggregate. Ports can be provided to read cross-aggregate state.
 
+  A specification defines `satisfied_by?/1` with `def`; there is no default, so
+  one that leaves it out fails to compile under `--warnings-as-errors`.
+
   `path:` names the input field a failure applies to. The command pipeline copies
   it onto the error so the API can return it on that field. Omit it for a
   form-level error.
@@ -25,12 +28,6 @@ defmodule Dobro.Domain.Specification do
       @behaviour Dobro.Domain.Specification
 
       use Dobro.Spec.Consumer, ports: unquote(ports)
-
-      def satisfied_by?(input) do
-        raise "Not implemented"
-      end
-
-      defoverridable satisfied_by?: 1
 
       def description, do: unquote(description)
       def reason, do: unquote(reason)
