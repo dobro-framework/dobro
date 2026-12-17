@@ -9,8 +9,8 @@ defmodule Dobro.Ecto.Migrations.EventStore do
       defmodule MyApp.Repo.Migrations.AddDobroEventStore do
         use Ecto.Migration
 
-        def up, do: Dobro.Ecto.Migrations.EventStore.up(version: 2)
-        def down, do: Dobro.Ecto.Migrations.EventStore.down(version: 1)
+        def up, do: Dobro.Ecto.Migrations.EventStore.up(version: 3)
+        def down, do: Dobro.Ecto.Migrations.EventStore.down(version: 2)
       end
 
   `up(version: n)` brings the table to version `n`. `down(version: n)` takes it
@@ -28,13 +28,21 @@ defmodule Dobro.Ecto.Migrations.EventStore do
      rows fails on the not-null columns, deliberately.
   2. `stream_name` and `event_type` spelled as `inspect/1` spells a module,
      without the `Elixir.` prefix the atom's text carries.
+  3. Declared names (`Dobro.Domain.Names`): every stream name and
+     `event_type` an aggregate or event declares replaces the module-derived
+     one. The renames come from the modules loaded when the migration runs
+     (`Names.renames/0`), or from `renames:` (`%{streams: %{old => new},
+     events: %{old => new}}`).
 
   Every statement takes `prefix:` (default `"event_store"`).
   """
 
   use Ecto.Migration
 
-  @current_version 2
+  alias Dobro.Domain.Names
+  alias Dobro.Ecto.Migrations.Events
+
+  @current_version 3
   @default_prefix "event_store"
   @table "domain_events"
 
@@ -49,7 +57,7 @@ defmodule Dobro.Ecto.Migrations.EventStore do
     current = migrated_version(prefix)
 
     if current < target do
-      Enum.each((current + 1)..target, &change(&1, :up, prefix))
+      Enum.each((current + 1)..target, &change(&1, :up, prefix, opts))
       record_version(target, prefix)
     end
 
@@ -63,7 +71,7 @@ defmodule Dobro.Ecto.Migrations.EventStore do
     current = migrated_version(prefix)
 
     if current > target do
-      Enum.each(current..(target + 1)//-1, &change(&1, :down, prefix))
+      Enum.each(current..(target + 1)//-1, &change(&1, :down, prefix, opts))
       if target > 0, do: record_version(target, prefix)
     end
 
@@ -158,5 +166,34 @@ defmodule Dobro.Ecto.Migrations.EventStore do
     UPDATE #{prefix}.#{@table}
        SET stream_name = #{prepend.("stream_name")}, event_type = #{prepend.("event_type")}
     """)
+  end
+
+  # Version 3: declared names replace module-derived ones.
+
+  defp change(3, :up, prefix, opts), do: respell(prefix, renames(opts))
+  defp change(3, :down, prefix, opts), do: respell(prefix, Events.invert(renames(opts)))
+  defp change(version, direction, prefix, _opts), do: change(version, direction, prefix)
+
+  defp renames(opts), do: Keyword.get_lazy(opts, :renames, &Names.renames/0)
+
+  defp respell(prefix, %{streams: streams, events: events}) do
+    for {old, new} <- streams do
+      repo().query!(
+        "UPDATE #{prefix}.#{@table} SET stream_name = #{Events.rename_stream("stream_name")}" <>
+          " WHERE #{Events.heads_stream("stream_name")}",
+        [old, new],
+        log: false
+      )
+    end
+
+    for {old, new} <- events do
+      repo().query!(
+        "UPDATE #{prefix}.#{@table} SET event_type = $2 WHERE event_type = $1",
+        [old, new],
+        log: false
+      )
+    end
+
+    :ok
   end
 end

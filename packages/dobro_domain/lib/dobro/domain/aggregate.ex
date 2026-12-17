@@ -57,6 +57,12 @@ defmodule Dobro.Domain.Aggregate do
   defmacro __using__(opts \\ []) do
     persistence_strategy = Keyword.get(opts, :persistence_strategy)
     event_store = Keyword.get(opts, :event_store)
+    stream = Keyword.get(opts, :stream)
+
+    unless is_nil(stream) or (is_binary(stream) and stream != "") do
+      raise ArgumentError,
+            "Dobro.Domain.Aggregate stream: must be a name such as \"funeral_planning.case\", got: #{inspect(stream)}"
+    end
 
     unless is_nil(event_store) or is_boolean(event_store) do
       raise ArgumentError,
@@ -98,9 +104,11 @@ defmodule Dobro.Domain.Aggregate do
       @persistence_strategy unquote(persistence_strategy)
       @event_store unquote(event_store)
 
-      # Spelled as `inspect/1` spells a module, without `Elixir.`: the name
-      # is stored (streams, cursors) and shown.
-      def __stream_name__, do: "#{inspect(__MODULE__)}_events"
+      # The name every stream of this aggregate starts with, stored for the
+      # life of the data (`Dobro.Domain.Names`): declared with `stream:`, or
+      # the module's until it is.
+      @stream_name unquote(stream) || Dobro.Domain.Names.default_stream_name(__MODULE__)
+      def __stream_name__, do: @stream_name
       def __persistence_strategy__, do: @persistence_strategy
       def __event_store__, do: @event_store
     end

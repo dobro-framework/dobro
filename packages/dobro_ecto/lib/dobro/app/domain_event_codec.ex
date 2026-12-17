@@ -5,6 +5,11 @@ defmodule Dobro.App.DomainEventCodec do
   Encode deep-flattens nested structs via `Dobro.App.DataTransfer.DTO` so
   payloads are always JSON-safe maps.
 
+  `event_type` is the event's stored name (`Dobro.Domain.Names`): what
+  `defevent` declared, or the module's name for an ad-hoc event struct, which
+  decode finds through the names index or, failing that, spells into the
+  module.
+
   Decode rehydrates nested value objects when the event module defines a
   payload schema (`defevent` / `payload do`); otherwise atomizes keys into a
   plain map (legacy / ad-hoc event structs).
@@ -13,6 +18,7 @@ defmodule Dobro.App.DomainEventCodec do
   alias Dobro.App.DataTransfer.DTO
   alias Dobro.Domain.Messages.Actor
   alias Dobro.Domain.Messages.EventMetadata
+  alias Dobro.Domain.Names
   alias Dobro.Pipeline
   alias Dobro.State
 
@@ -21,9 +27,9 @@ defmodule Dobro.App.DomainEventCodec do
   `version`, `metadata` and `payload`.
   """
   @spec encode(struct()) :: map()
-  def encode(%{__struct__: _} = event) do
+  def encode(%{__struct__: module} = event) do
     %{
-      "event_type" => inspect(event.__struct__),
+      "event_type" => event_type(module),
       "id" => Map.get(event, :id),
       "version" => Map.get(event, :version),
       "metadata" => DTO.to_dto(Map.get(event, :metadata)),
@@ -38,8 +44,7 @@ defmodule Dobro.App.DomainEventCodec do
   """
   @spec decode(map()) :: struct()
   def decode(%{"event_type" => event_type} = data) do
-    module = event_type |> String.split(".") |> Module.safe_concat()
-    Code.ensure_loaded!(module)
+    module = event_module(event_type)
 
     struct(module, %{
       id: data["id"],
@@ -47,6 +52,25 @@ defmodule Dobro.App.DomainEventCodec do
       metadata: decode_metadata(data["metadata"]),
       payload: decode_payload(module, data["payload"])
     })
+  end
+
+  defp event_type(module) do
+    if function_exported?(module, :__event_name__, 0),
+      do: module.__event_name__(),
+      else: Names.default_event_name(module)
+  end
+
+  defp event_module(event_type) do
+    case Names.event_module(event_type) do
+      {:ok, module} ->
+        module
+
+      :error ->
+        # An ad-hoc event struct, stored under its module's name.
+        module = event_type |> String.split(".") |> Module.safe_concat()
+        Code.ensure_loaded!(module)
+        module
+    end
   end
 
   defp decode_payload(event_module, raw) do

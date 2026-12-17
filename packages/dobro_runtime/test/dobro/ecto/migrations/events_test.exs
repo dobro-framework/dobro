@@ -10,11 +10,11 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
     use Ecto.Migration
 
     def up do
-      %{direction: direction, prefix: prefix, version: version} = :persistent_term.get(__MODULE__)
+      %{direction: direction, opts: opts} = :persistent_term.get(__MODULE__)
 
       case direction do
-        :up -> Events.up(prefix: prefix, version: version)
-        :down -> Events.down(prefix: prefix, version: version)
+        :up -> Events.up(opts)
+        :down -> Events.down(opts)
       end
     end
   end
@@ -24,7 +24,7 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
 
     on_exit(fn ->
       Ecto.Adapters.SQL.Sandbox.unboxed_run(TestRepo, fn ->
-        for prefix <- ~w(mig_a mig_b mig_c mig_d mig_e) do
+        for prefix <- ~w(mig_a mig_b mig_c mig_d mig_e mig_r) do
           TestRepo.query!("DROP SCHEMA IF EXISTS #{prefix} CASCADE")
         end
       end)
@@ -122,6 +122,62 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
            }
   end
 
+  test "version 5 respells declared names over module-derived ones, and down puts them back" do
+    migrate(:up, "mig_r", 4)
+
+    TestRepo.query!("""
+    INSERT INTO mig_r.integration_subscriptions
+      (handler_module, log, pattern, last_xid, last_position, failure_count, inserted_at, updated_at)
+    VALUES ('My.Handler', 'domain', 'My.Thing_events', 0, 1, 0, now(), now()),
+           ('My.Handler', 'domain', 'My.Other_events', 0, 1, 0, now(), now()),
+           ('My.Listener', 'integration', 'my.#', 0, 1, 0, now(), now())
+    """)
+
+    TestRepo.query!("""
+    INSERT INTO mig_r.integration_dead_letters (handler_module, pattern, log, event_id, payload, inserted_at)
+    VALUES ('My.Handler', 'My.Thing_events', 'domain', 'e-1',
+            '{"id": "e-1", "event_type": "My.Events.Happened"}', now())
+    """)
+
+    TestRepo.query!("""
+    INSERT INTO mig_r.domain_event_outbox (stream_name, event_payload, inserted_at)
+    VALUES ('My.Thing_events/global/id:1', '{"id": "e-1", "event_type": "My.Events.Happened"}', now()),
+           ('My.Thing_events_more/global/id:1', '{"id": "e-2", "event_type": "My.Events.Happened.Twice"}', now())
+    """)
+
+    renames = %{
+      streams: %{"My.Thing_events" => "my.thing"},
+      events: %{"My.Events.Happened" => "my.happened"}
+    }
+
+    migrate(:up, "mig_r", 5, renames: renames)
+
+    assert names("mig_r") == %{
+             subscriptions: [
+               ["My.Handler", "My.Other_events"],
+               ["My.Handler", "my.thing"],
+               ["My.Listener", "my.#"]
+             ],
+             inbox: [],
+             dead_letters: [["My.Handler", "my.thing", "my.happened"]],
+             outbox: [
+               ["my.thing/global/id:1", "my.happened"],
+               ["My.Thing_events_more/global/id:1", "My.Events.Happened.Twice"]
+             ]
+           }
+
+    migrate(:down, "mig_r", 4, renames: renames)
+
+    assert names("mig_r").outbox == [
+             ["My.Thing_events/global/id:1", "My.Events.Happened"],
+             ["My.Thing_events_more/global/id:1", "My.Events.Happened.Twice"]
+           ]
+
+    assert names("mig_r").dead_letters == [
+             ["My.Handler", "My.Thing_events", "My.Events.Happened"]
+           ]
+  end
+
   test "version 1 adopts tables created by hand, and version 2 keeps their data" do
     migrate(:up, "mig_c", 1)
     TestRepo.query!("COMMENT ON TABLE mig_c.domain_event_outbox IS NULL")
@@ -178,8 +234,14 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
     assert shape("mig_d") == %{columns: [], indexes: []}
   end
 
-  defp migrate(direction, prefix, version) do
-    :persistent_term.put(Step, %{direction: direction, prefix: prefix, version: version})
+  defp migrate(direction, prefix, version, opts \\ []) do
+    opts =
+      Keyword.merge(
+        [prefix: prefix, version: version, renames: %{streams: %{}, events: %{}}],
+        opts
+      )
+
+    :persistent_term.put(Step, %{direction: direction, opts: opts})
     number = System.unique_integer([:positive])
 
     # The migrator runs the migration in a task, on the test's shared connection.
@@ -193,13 +255,18 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
 
     %{
       subscriptions:
-        rows.("SELECT handler_module, pattern FROM P.integration_subscriptions ORDER BY log"),
+        rows.(
+          "SELECT handler_module, pattern FROM P.integration_subscriptions ORDER BY log, pattern"
+        ),
       inbox: rows.("SELECT handler_module FROM P.event_inbox"),
       dead_letters:
         rows.(
           "SELECT handler_module, pattern, payload->>'event_type' FROM P.integration_dead_letters ORDER BY id"
         ),
-      outbox: rows.("SELECT stream_name, event_payload->>'event_type' FROM P.domain_event_outbox")
+      outbox:
+        rows.(
+          "SELECT stream_name, event_payload->>'event_type' FROM P.domain_event_outbox ORDER BY event_payload->>'id'"
+        )
     }
   end
 

@@ -20,23 +20,60 @@ defmodule Dobro.Domain.EventDefinition do
   (`Dobro.Domain.Messages.EventMetadata`: correlation, causation, tenant, actor
   and time, set when the command commits).
   See the [package README](readme.html) for the full event lifecycle.
+
+  ## Names
+
+  An event is stored under a name (`event_type`) for the life of the data, so
+  the name is declared apart from the module (`Dobro.Domain.Names`):
+  `namespace:` on `use` names every event of the module
+  `"<namespace>.<event in snake_case>"` (`OrderPlaced` under `"orders"` is
+  `"orders.order_placed"`), and `name:` on one `defevent` names it exactly.
+  Undeclared, an event's name is its module's.
   """
 
   @doc """
-  Macro for defining an event definition
+  Macro for defining an event definition.
+
+  Options: `namespace:`, the prefix of every event's name in this module.
   """
-  defmacro __using__(_opts \\ []) do
+  defmacro __using__(opts \\ []) do
+    namespace = Keyword.get(opts, :namespace)
+
+    unless is_nil(namespace) or (is_binary(namespace) and namespace != "") do
+      raise ArgumentError,
+            "Dobro.Domain.EventDefinition namespace: must be a name such as \"orders\", got: #{inspect(namespace)}"
+    end
+
     quote do
-      import Dobro.Domain.EventDefinition, only: [defevent: 2]
+      import Dobro.Domain.EventDefinition, only: [defevent: 2, defevent: 3]
       use Dobro.Contract
+      @dobro_event_namespace unquote(namespace)
     end
   end
 
   @doc """
-  Macro for defining an event
+  Macro for defining an event.
+
+  Options: `name:`, the event's stored name, instead of the one its module
+  and namespace give it.
   """
-  defmacro defevent(module_name, do: block) do
+  defmacro defevent(module_name, do: block), do: define_event(module_name, nil, block)
+
+  defmacro defevent(module_name, opts, do: block) when is_list(opts) do
+    name = Keyword.get(opts, :name)
+
+    unless is_nil(name) or (is_binary(name) and name != "") do
+      raise ArgumentError,
+            "defevent name: must be a name such as \"orders.order_placed\", got: #{inspect(name)}"
+    end
+
+    define_event(module_name, name, block)
+  end
+
+  defp define_event(module_name, name, block) do
     quote location: :keep do
+      dobro_event_namespace = Module.get_attribute(__MODULE__, :dobro_event_namespace)
+
       defmodule unquote(module_name) do
         use Dobro.Schema
         import Dobro.State
@@ -53,6 +90,15 @@ defmodule Dobro.Domain.EventDefinition do
           field :metadata, EventMetadata, required: false
           unquote(block)
         end
+
+        @event_name Dobro.Domain.Names.event_name(
+                      __MODULE__,
+                      unquote(name),
+                      dobro_event_namespace
+                    )
+
+        @doc "The name this event is stored under (`Dobro.Domain.Names`)."
+        def __event_name__, do: @event_name
 
         @doc """
         Creates a new event from its payload, generating its id unless one is given.

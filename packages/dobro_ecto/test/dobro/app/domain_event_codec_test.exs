@@ -43,6 +43,27 @@ defmodule Dobro.App.DomainEventCodecTest do
            }
   end
 
+  defmodule Named do
+    use Dobro.Domain.EventDefinition, namespace: "codec_test"
+
+    defevent ThingHappened do
+      payload do
+        field :name, :string
+      end
+    end
+  end
+
+  test "a declared name is the event type, and decodes to its module" do
+    {:ok, event} = Named.ThingHappened.new(%{payload: %{name: "Lamp"}})
+
+    encoded = DomainEventCodec.encode(event)
+    assert encoded["event_type"] == "codec_test.thing_happened"
+
+    decoded = DomainEventCodec.decode(encoded)
+    assert decoded.__struct__ == Named.ThingHappened
+    assert decoded.payload.name == "Lamp"
+  end
+
   test "round-trips a domain event through encode/decode" do
     event = %SampleEvent{
       id: "evt-1",

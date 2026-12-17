@@ -10,11 +10,11 @@ defmodule Dobro.Ecto.Migrations.EventStoreTest do
     use Ecto.Migration
 
     def up do
-      %{direction: direction, prefix: prefix, version: version} = :persistent_term.get(__MODULE__)
+      %{direction: direction, opts: opts} = :persistent_term.get(__MODULE__)
 
       case direction do
-        :up -> EventStore.up(prefix: prefix, version: version)
-        :down -> EventStore.down(prefix: prefix, version: version)
+        :up -> EventStore.up(opts)
+        :down -> EventStore.down(opts)
       end
     end
   end
@@ -24,7 +24,7 @@ defmodule Dobro.Ecto.Migrations.EventStoreTest do
 
     on_exit(fn ->
       Ecto.Adapters.SQL.Sandbox.unboxed_run(TestRepo, fn ->
-        for prefix <- ~w(es_a es_b es_c) do
+        for prefix <- ~w(es_a es_b es_c es_r) do
           TestRepo.query!("DROP SCHEMA IF EXISTS #{prefix} CASCADE")
         end
       end)
@@ -99,6 +99,42 @@ defmodule Dobro.Ecto.Migrations.EventStoreTest do
              TestRepo.query!("SELECT stream_name, event_type FROM es_c.domain_events")
   end
 
+  test "version 3 respells declared names over module-derived ones, and down puts them back" do
+    migrate(:up, "es_r", 2)
+
+    TestRepo.query!("""
+    INSERT INTO es_r.domain_events
+      (event_id, stream_name, event_number, event_type, payload, metadata, occurred_at, inserted_at)
+    VALUES ('e-1', 'My.Thing_events/global/id:1', 1, 'My.Events.Happened', '{}', '{}', now(), now()),
+           ('e-2', 'My.Thing_events_more/global/id:1', 1, 'My.Events.Happened.Twice', '{}', '{}', now(), now())
+    """)
+
+    renames = %{
+      streams: %{"My.Thing_events" => "my.thing"},
+      events: %{"My.Events.Happened" => "my.happened"}
+    }
+
+    migrate(:up, "es_r", 3, renames: renames)
+    assert version("es_r") == 3
+
+    assert %{
+             rows: [
+               ["My.Thing_events_more/global/id:1", "My.Events.Happened.Twice"],
+               ["my.thing/global/id:1", "my.happened"]
+             ]
+           } =
+             TestRepo.query!(
+               "SELECT stream_name, event_type FROM es_r.domain_events ORDER BY event_id DESC"
+             )
+
+    migrate(:down, "es_r", 2, renames: renames)
+
+    assert %{rows: [["My.Thing_events/global/id:1", "My.Events.Happened"]]} =
+             TestRepo.query!(
+               "SELECT stream_name, event_type FROM es_r.domain_events WHERE event_id = 'e-1'"
+             )
+  end
+
   test "down to 0 drops the table" do
     migrate(:up, "es_c", 2)
     migrate(:down, "es_c", 0)
@@ -106,8 +142,14 @@ defmodule Dobro.Ecto.Migrations.EventStoreTest do
     assert shape("es_c") == %{columns: [], indexes: []}
   end
 
-  defp migrate(direction, prefix, version) do
-    :persistent_term.put(Step, %{direction: direction, prefix: prefix, version: version})
+  defp migrate(direction, prefix, version, opts \\ []) do
+    opts =
+      Keyword.merge(
+        [prefix: prefix, version: version, renames: %{streams: %{}, events: %{}}],
+        opts
+      )
+
+    :persistent_term.put(Step, %{direction: direction, opts: opts})
     number = System.unique_integer([:positive])
 
     :ok = Ecto.Migrator.up(TestRepo, number, Step, log: false, migration_lock: false)
