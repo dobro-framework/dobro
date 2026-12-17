@@ -95,7 +95,7 @@ defmodule Dobro.App.Projector do
 
     def notify_projection_updated(module, projection_name, event) do
       message =
-        {:projection_updated, projection_name, event.message_identity.causation_id, event.version}
+        {:projection_updated, projection_name, event.metadata.causation_id, event.version}
 
       broadcast(
         Dobro.Config.pubsub!(),
@@ -155,7 +155,7 @@ defmodule Dobro.App.Projector do
     @doc false
     def partition_key(%{payload: %{id: id}}) when not is_nil(id), do: to_string(id)
 
-    def partition_key(%{message_identity: %{id: id}}) when not is_nil(id), do: to_string(id)
+    def partition_key(%{id: id}) when not is_nil(id), do: to_string(id)
 
     def partition_key(_), do: ""
 

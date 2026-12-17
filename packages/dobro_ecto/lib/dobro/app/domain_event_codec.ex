@@ -11,31 +11,41 @@ defmodule Dobro.App.DomainEventCodec do
   """
 
   alias Dobro.App.DataTransfer.DTO
-  alias Dobro.Domain.Messages.MessageIdentity
+  alias Dobro.Domain.Messages.Actor
+  alias Dobro.Domain.Messages.EventMetadata
   alias Dobro.Pipeline
   alias Dobro.State
 
-  @doc "Encodes a domain event struct to a JSON-friendly map."
+  @doc """
+  Encodes a domain event struct to a JSON-friendly map: `event_type`, `id`,
+  `version`, `metadata` and `payload`.
+  """
   @spec encode(struct()) :: map()
   def encode(%{__struct__: _} = event) do
     %{
       "event_type" => event.__struct__ |> Atom.to_string(),
-      "payload" => DTO.to_dto(Map.get(event, :payload)),
-      "message_identity" => DTO.to_dto(Map.get(event, :message_identity)),
-      "version" => Map.get(event, :version)
+      "id" => Map.get(event, :id),
+      "version" => Map.get(event, :version),
+      "metadata" => DTO.to_dto(Map.get(event, :metadata)),
+      "payload" => DTO.to_dto(Map.get(event, :payload))
     }
   end
 
-  @doc "Decodes a stored event map back to a domain event struct."
+  @doc """
+  Decodes a stored event map back to a domain event struct.
+
+  A row written without `metadata` decodes with it nil.
+  """
   @spec decode(map()) :: struct()
   def decode(%{"event_type" => event_type} = data) do
     module = event_type |> String.split(".") |> Module.safe_concat()
     Code.ensure_loaded!(module)
 
     struct(module, %{
-      payload: decode_payload(module, data["payload"]),
-      message_identity: decode_message_identity(data["message_identity"]),
-      version: data["version"]
+      id: data["id"],
+      version: data["version"],
+      metadata: decode_metadata(data["metadata"]),
+      payload: decode_payload(module, data["payload"])
     })
   end
 
@@ -78,13 +88,14 @@ defmodule Dobro.App.DomainEventCodec do
     end
   end
 
-  defp decode_message_identity(nil), do: nil
+  defp decode_metadata(nil), do: nil
 
-  defp decode_message_identity(data) when is_map(data) do
-    # Contract.normalize_input atomizes known fields safely (cold VMs may not
-    # have :correlation_id etc. in the atom table until MessageIdentity loads).
-    Code.ensure_loaded!(MessageIdentity)
-    MessageIdentity.new!(data)
+  defp decode_metadata(data) when is_map(data) do
+    # Input normalisation atomizes known fields safely (a cold VM may not have
+    # :correlation_id etc. in the atom table until the contracts load).
+    Code.ensure_loaded!(EventMetadata)
+    Code.ensure_loaded!(Actor)
+    EventMetadata.new!(data)
   end
 
   defp atomize_keys(map) when is_map(map) do

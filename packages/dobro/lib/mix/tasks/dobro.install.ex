@@ -40,7 +40,9 @@ if Code.ensure_loaded?(Igniter) do
       |> add_runtime_children(pubsub)
       |> then(fn igniter ->
         {repo, igniter} = find_repo(igniter, base)
+
         add_events_migration(igniter, repo)
+        |> add_event_store_migration(repo)
       end)
       |> Igniter.add_notice("""
       Dobro installed for #{inspect(app_name)}.
@@ -210,8 +212,19 @@ if Code.ensure_loaded?(Igniter) do
     defp add_events_migration(igniter, repo) do
       Igniter.Libs.Ecto.gen_migration(igniter, repo, "add_dobro_events",
         body: """
-        def up, do: Dobro.Ecto.Migrations.Events.up(version: 2)
+        def up, do: Dobro.Ecto.Migrations.Events.up(version: 3)
         def down, do: Dobro.Ecto.Migrations.Events.down(version: 0)
+        """
+      )
+    end
+
+    defp add_event_store_migration(igniter, nil), do: igniter
+
+    defp add_event_store_migration(igniter, repo) do
+      Igniter.Libs.Ecto.gen_migration(igniter, repo, "add_dobro_event_store",
+        body: """
+        def up, do: Dobro.Ecto.Migrations.EventStore.up()
+        def down, do: Dobro.Ecto.Migrations.EventStore.down()
         """
       )
     end

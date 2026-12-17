@@ -38,7 +38,13 @@ end
 
 {:ok, _} = repo.start_link()
 
-Ecto.Migrator.run(repo, [{1, Dobro.Runtime.TestRepo.EventsMigration}], :up, all: true, log: false)
+Ecto.Migrator.run(
+  repo,
+  [{1, Dobro.Runtime.TestRepo.EventsMigration}, {2, Dobro.Runtime.TestRepo.EventStoreMigration}],
+  :up,
+  all: true,
+  log: false
+)
 
 # Test handlers record their effects here, to check each is applied once.
 repo.query!(

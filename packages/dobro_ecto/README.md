@@ -75,9 +75,10 @@ Dobro separates **event-driven state transitions** (domain layer) from **storage
 Command handler (dobro_cqrs)
   → aggregate function (events + state in memory)
   → Command.Commit
+  → EventEnrichment.stamp_metadata (the envelope on every event)
   → PersistenceStrategy (Stateful or EventSourced)
       → WriteRepo.Persist (stateful) or EventStore.append (event-sourced)
-      → EventEnrichment (stateful path)
+      → EventEnrichment.enrich (identity fields from the saved aggregate)
   → Event delivery strategy (none, pubsub, or outbox)
       → Outbox staging uses `Dobro.Infra.Data.Outbox` (same package)
 ```
@@ -427,12 +428,20 @@ Used by aggregate actors and command handlers for identity resolution.
 
 ## Transactional outbox
 
-`Dobro.Infra.Data.Outbox` owns insert / claim / mark / release / purge against
-`domain_event_outbox` (`Dobro.Infra.Data.DomainEventOutboxSchema`, prefix `shared`).
+`domain_event_outbox` (`Dobro.Infra.Data.DomainEventOutboxSchema`, prefix
+`shared`) holds each staged event whole, as `Dobro.App.DomainEventCodec`
+encodes it (`event_type`, `id`, `version`, `metadata`, `payload`), in
+`event_payload`. `Dobro.Ecto.Migrations.Events` creates and versions it; the
+runtime reads it in `(xid, id)` order.
 
-Host migrations should include `claimed_at` (nullable timestamptz/usec) alongside
-`processed_at`. Relay (`dobro_runtime`) claims with `FOR UPDATE SKIP LOCKED`,
-publishes outside the transaction, then marks processed.
+## Event store
+
+`event_store.domain_events` (`Dobro.Infra.Data.DomainEventRecordSchema`) is the
+durable history: one row per event, one column per part (`event_id`,
+`event_type`, `payload`, `metadata`) at its `event_number` in `stream_name`,
+with `tenant_id` and `occurred_at` promoted from the metadata.
+`Dobro.Ecto.Migrations.EventStore` creates and versions it;
+`Dobro.App.EventStore.append/2` writes and `read_stream/1` reassembles.
 
 ---
 
@@ -490,7 +499,7 @@ Projectors track position in `projection_versions` for idempotent at-least-once 
 | `Dobro.Infra.Data.WriteRepo.Operation` | Resolve `:insert`, `:update`, or `:delete` |
 | `Dobro.Infra.Repo` | Transaction wrapper around configured Ecto repo |
 
-Event enrichment lives in `dobro_cqrs` (`Dobro.App.Command.EventEnrichment`). Persistence strategies orchestrate both.
+Event enrichment lives in `dobro_cqrs` (`Dobro.App.Command.EventEnrichment`): the commit stamps every event's `metadata`, and a persistence strategy fills identity fields from the saved aggregate.
 
 ---
 

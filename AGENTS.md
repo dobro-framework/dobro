@@ -22,6 +22,10 @@ Do not add command or query scope modes; there is no `scope` macro. Tenancy is `
 
 Every repo declares `tenant_strategy:`: `:tenant_id`, `:schema`, or `:none` for a global table.
 
+Tenancy is a partition of the context, never domain state: no aggregate state, contract or event payload carries `tenant_id`. The write repo stamps and keeps it on the row (or sets the schema), the event carries it in `metadata.tenant_id` (nil under a global context), the event store partitions the stream by it, and a projector stamps its read model from the metadata. A shared record's owner is read from its row.
+
+An event is `id` + `version` + `metadata` + `payload`. `metadata` (`Dobro.Domain.Messages.EventMetadata`) is the envelope: correlation, causation, tenant, the actor as plain `{type, id, name}` data, and `occurred_at`, set by `Commit` on every event. A payload field is domain state: nothing is stamped into a payload, and an author or time belongs there only when it is a fact of the domain (a note's author), never because a command was run. Dobro has no notion of an "author": the application interprets `actor.type`.
+
 A query handler's `call` reads only what the request selected (its GraphQL fields), preloads included. A handler that computes its result from the row, rather than returning it, passes `selection: :all`, or the fields it needs may not be read.
 
 A selection is part of the request, not the context. A route takes the selection off the context it is called with and puts it on its query (`query.__meta__`, read with `Dobro.App.Query.selection/1`); the context its handler gets has none. So a handler that passes its context on (to another context's API) never narrows that call, and does not clear the selection itself. A command drops it, keeping it only for its `returning:` query. A caller that wants an inner read narrowed says so: `ExecutionContext.selecting(context, [:kind, :name])`, selecting every field it then uses. Narrow only reads that are heavy unless narrowed (lists, preloads); a one-row lookup reads whole. A handler that builds its own read context takes the selection from its query, not its context.

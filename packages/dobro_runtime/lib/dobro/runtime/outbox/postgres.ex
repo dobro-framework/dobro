@@ -80,7 +80,6 @@ defmodule Dobro.Runtime.Outbox.Postgres do
         %{
           stream_name: stream,
           event_payload: encoded,
-          message_identity: encoded["message_identity"],
           partition_key: partition_key,
           inserted_at: now
         }
@@ -178,7 +177,7 @@ defmodule Dobro.Runtime.Outbox.Postgres do
   defp domain_message(row) do
     %{
       cursor: {row.xid, row.id},
-      event_id: (row.message_identity || %{})["id"] || to_string(row.id),
+      event_id: row.event_payload["id"] || to_string(row.id),
       event: DomainEventCodec.decode(row.event_payload),
       payload: row.event_payload,
       partition_key: row.partition_key,

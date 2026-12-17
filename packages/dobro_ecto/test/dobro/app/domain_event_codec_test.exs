@@ -2,34 +2,90 @@ defmodule Dobro.App.DomainEventCodecTest do
   use ExUnit.Case, async: true
 
   alias Dobro.App.DomainEventCodec
-  alias Dobro.Domain.Messages.MessageIdentity
+  alias Dobro.Domain.Messages.Actor
+  alias Dobro.Domain.Messages.EventMetadata
   alias Dobro.TestSupport.SampleContact
   alias Dobro.TestSupport.SampleEvent
   alias Dobro.TestSupport.SampleTypedEvents.{ContactUpdated, StatusTransitioned}
 
-  test "round-trips a domain event through encode/decode" do
+  @at ~U[2026-01-02 03:04:05.123456Z]
+
+  defp metadata do
+    EventMetadata.new!(%{
+      correlation_id: "corr-1",
+      causation_id: "cmd-1",
+      tenant_id: 9,
+      actor: %{type: "user", id: 5, name: "Ada"},
+      occurred_at: @at
+    })
+  end
+
+  test "encodes the event as its type, id, version, metadata and payload" do
     event = %SampleEvent{
-      payload: %{name: "Office Supplies"},
-      message_identity: MessageIdentity.new!(%{id: "msg-1"}),
-      version: 1
+      id: "evt-1",
+      version: 1,
+      metadata: metadata(),
+      payload: %{name: "Office Supplies"}
     }
 
-    encoded = DomainEventCodec.encode(event)
-    decoded = DomainEventCodec.decode(encoded)
+    assert DomainEventCodec.encode(event) == %{
+             "event_type" => "Elixir.Dobro.TestSupport.SampleEvent",
+             "id" => "evt-1",
+             "version" => 1,
+             "metadata" => %{
+               correlation_id: "corr-1",
+               causation_id: "cmd-1",
+               tenant_id: 9,
+               actor: %{type: "user", id: 5, name: "Ada"},
+               occurred_at: @at
+             },
+             "payload" => %{name: "Office Supplies"}
+           }
+  end
+
+  test "round-trips a domain event through encode/decode" do
+    event = %SampleEvent{
+      id: "evt-1",
+      version: 1,
+      metadata: metadata(),
+      payload: %{name: "Office Supplies"}
+    }
+
+    decoded = event |> DomainEventCodec.encode() |> DomainEventCodec.decode()
 
     assert decoded.__struct__ == SampleEvent
-    assert decoded.payload.name == "Office Supplies"
-    assert decoded.message_identity.id == "msg-1"
+    assert decoded.id == "evt-1"
     assert decoded.version == 1
+    assert decoded.payload.name == "Office Supplies"
+    assert decoded.metadata == metadata()
+  end
+
+  test "decodes metadata from a JSON round-trip, with its actor and time typed" do
+    event = %SampleEvent{id: "evt-1", version: 1, metadata: metadata(), payload: %{}}
+
+    decoded =
+      event
+      |> DomainEventCodec.encode()
+      |> Jason.encode!()
+      |> Jason.decode!()
+      |> DomainEventCodec.decode()
+
+    assert %EventMetadata{
+             correlation_id: "corr-1",
+             causation_id: "cmd-1",
+             tenant_id: 9,
+             actor: %Actor{type: "user", id: 5, name: "Ada"},
+             occurred_at: @at
+           } = decoded.metadata
   end
 
   test "encode deep-flattens nested value objects in the payload" do
     contact = SampleContact.load!(%{person_id: 7, relationship: "spouse"})
 
     event = %SampleEvent{
-      payload: %{name: "Nested", contact: contact, contacts: [contact]},
-      message_identity: MessageIdentity.new!(%{id: "msg-2"}),
-      version: 1
+      id: "evt-2",
+      version: 1,
+      payload: %{name: "Nested", contact: contact, contacts: [contact]}
     }
 
     encoded = DomainEventCodec.encode(event)
@@ -63,6 +119,7 @@ defmodule Dobro.App.DomainEventCodecTest do
     decoded = DomainEventCodec.decode(encoded)
 
     assert %ContactUpdated{} = decoded
+    assert decoded.id == event.id
     assert %ContactUpdated.Payload{} = decoded.payload
     assert decoded.payload.name == "Alex"
     assert %SampleContact{person_id: 3, relationship: "nok"} = decoded.payload.contact
@@ -74,34 +131,32 @@ defmodule Dobro.App.DomainEventCodecTest do
   test "decode keeps plain maps when the event has no payload schema" do
     encoded = %{
       "event_type" => "Elixir.Dobro.TestSupport.SampleEvent",
-      "payload" => %{"name" => "Legacy"},
-      "message_identity" => %{"id" => "msg-3"},
-      "version" => 2
+      "id" => "msg-3",
+      "version" => 2,
+      "metadata" => nil,
+      "payload" => %{"name" => "Legacy"}
     }
 
     decoded = DomainEventCodec.decode(encoded)
 
     assert decoded.payload == %{name: "Legacy"}
-    assert decoded.message_identity.id == "msg-3"
+    assert decoded.id == "msg-3"
+    assert decoded.metadata == nil
   end
 
-  test "decode accepts full message_identity string keys without preloaded atoms" do
+  test "a row written before the envelope decodes with nil metadata" do
     encoded = %{
       "event_type" => "Elixir.Dobro.TestSupport.SampleEvent",
-      "payload" => %{"name" => "Cold"},
-      "message_identity" => %{
-        "id" => "msg-cold",
-        "correlation_id" => "corr-1",
-        "causation_id" => "cause-1"
-      },
+      "payload" => %{"name" => "Old"},
+      "message_identity" => %{"id" => "msg-old"},
       "version" => 1
     }
 
     decoded = DomainEventCodec.decode(encoded)
 
-    assert decoded.message_identity.id == "msg-cold"
-    assert decoded.message_identity.correlation_id == "corr-1"
-    assert decoded.message_identity.causation_id == "cause-1"
+    assert decoded.payload == %{name: "Old"}
+    assert decoded.id == nil
+    assert decoded.metadata == nil
   end
 
   test "decode rehydrates nested inline Original contracts in the payload" do

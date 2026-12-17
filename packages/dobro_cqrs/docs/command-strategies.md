@@ -79,6 +79,8 @@ Shared write logic (enrich events, resolve insert/update/delete, call WriteRepo)
 
 - `PersistenceStrategy.Write` → `Dobro.Infra.Data.WriteRepo.Persist` + `Dobro.App.Command.EventEnrichment`
 
+Before either strategy runs, `Commit` stamps every event's `metadata` (`Dobro.Domain.Messages.EventMetadata`): correlation and causation from the command's message identity, the tenant context's id (nil under a global context), the actor as plain `{type, id, name}` data, and `occurred_at`. A payload is never stamped: a payload field is domain state.
+
 ### 3. Event delivery strategy
 
 Controls **how** successfully persisted domain events reach downstream consumers.
@@ -223,9 +225,11 @@ Boundaries are derived from two signals:
 | \* | no | No Commit-level transaction (avoids holding a pool connection across HTTP) |
 
 ```elixir
-@spec run(Strategy.t(), unit_of_work, events, tenant, message_identity, aggregate) ::
+@spec run(Strategy.t(), unit_of_work, events, tenant, message_identity, aggregate, opts) ::
         {:ok, unit_of_work, events} | {:error, term()}
 ```
+
+`opts` carries `:actor` and `:occurred_at` for the events' metadata.
 
 Remote WriteRepos must declare `transactional?/0` as `false` (or `use WriteRepo, transactional: false`).
 
@@ -244,7 +248,7 @@ Responsible for getting from validated input to `{aggregate, events}` on pipelin
 ### PersistenceStrategy
 
 ```elixir
-@callback persist(unit_of_work, events, tenant, message_identity) ::
+@callback persist(unit_of_work, events, tenant, message_identity, opts) ::
             {:ok, unit_of_work, events} | {:error, term()}
 ```
 
@@ -287,7 +291,7 @@ High. The stack already has:
 
 ```elixir
 # domain_event_outbox table
-# id, stream_name, event_payload, message_identity, inserted_at, claimed_at, processed_at
+# id, stream_name, event_payload (the whole encoded event), partition_key, xid, inserted_at
 EventDeliveryStrategy.Outbox.stage(events, %{aggregate: aggregate, tenant: tenant})
 # → Dobro.Infra.Data.Outbox.insert/2
 ```
@@ -419,7 +423,7 @@ The following were removed in Phase 5. Use the replacements below:
 | `Dobro.App.CommandPersistence.Sync` | `PersistenceStrategy.Stateful` + `EventDeliveryStrategy.None` |
 | `Dobro.Runtime.CommandPersistence` | `PersistenceStrategy.Stateful` + `EventDeliveryStrategy.PubSub` |
 | `Dobro.Cqrs.Config` `command_executor/0` | `Dobro.Cqrs.Config.execution_strategy/0` (etc.) |
-| `Dobro.App.CommandPersistence.Write` | `WriteRepo.Persist` + `EventEnrichment` |
+| `Dobro.App.CommandPersistence.Write` | `WriteRepo.Persist` + `EventEnrichment` (metadata set by `Commit`) |
 
 ---
 

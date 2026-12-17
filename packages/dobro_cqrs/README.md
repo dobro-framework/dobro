@@ -560,7 +560,7 @@ These types appear on **application query payloads and API result contracts**. I
 | `Dobro.App.Command.ExecutionStrategy.*` | Inline, actor-when-identified |
 | `Dobro.App.Command.PersistenceStrategy.*` | Stateful (default), event-sourced |
 | `Dobro.App.Command.EventDeliveryStrategy.*` | None (default), pubsub, outbox |
-| `Dobro.App.Command.EventEnrichment` | Enriches events during commit |
+| `Dobro.App.Command.EventEnrichment` | Sets every event's `metadata` (correlation, causation, tenant, actor, time) and fills identity fields during commit |
 | `Dobro.Cqrs.Config` | Resolves configured strategy keys |
 
 See [Command Strategies RFC](command-strategies.html) for override and combination details.

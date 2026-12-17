@@ -25,10 +25,11 @@ defmodule Dobro.Domain.Aggregate do
       end
 
       state do
-        field :tenant_id, :id, required: true
+        field :name, :string, required: true
       end
 
-  See `__identity_fields__/0`.
+  Tenancy is a partition of the context, not state: an aggregate never holds
+  `tenant_id`. See `__identity_fields__/0`.
 
   See the [package README](readme.html) for a complete guide with examples.
   """

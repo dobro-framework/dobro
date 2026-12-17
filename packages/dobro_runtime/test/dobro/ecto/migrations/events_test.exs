@@ -31,21 +31,39 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
     end)
   end
 
-  test "version 2 from empty matches version 1 then version 2" do
-    migrate(:up, "mig_a", 2)
+  test "version 3 from empty matches each version in turn" do
+    migrate(:up, "mig_a", 3)
     migrate(:up, "mig_b", 1)
     migrate(:up, "mig_b", 2)
+    migrate(:up, "mig_b", 3)
 
     assert shape("mig_a") == shape("mig_b")
-    assert version("mig_a") == 2
+    assert version("mig_a") == 3
   end
 
   test "running up again changes nothing" do
-    migrate(:up, "mig_a", 2)
+    migrate(:up, "mig_a", 3)
     before = shape("mig_a")
-    migrate(:up, "mig_a", 2)
+    migrate(:up, "mig_a", 3)
 
     assert shape("mig_a") == before
+  end
+
+  test "version 3 drops the domain outbox's message_identity column and keeps its rows" do
+    migrate(:up, "mig_a", 2)
+
+    TestRepo.query!("""
+    INSERT INTO mig_a.domain_event_outbox (stream_name, event_payload, message_identity, inserted_at)
+    VALUES ('S', '{"id": "e-1"}', '{"id": "e-1"}', now())
+    """)
+
+    migrate(:up, "mig_a", 3)
+
+    assert %{rows: [["S", %{"id" => "e-1"}]]} =
+             TestRepo.query!("SELECT stream_name, event_payload FROM mig_a.domain_event_outbox")
+
+    columns = Enum.map(shape("mig_a").columns, fn [table, column | _] -> {table, column} end)
+    refute {"domain_event_outbox", "message_identity"} in columns
   end
 
   test "version 1 adopts tables created by hand, and version 2 keeps their data" do
@@ -86,12 +104,18 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
              )
   end
 
-  test "down to version 1 reverts version 2, and down to 0 drops the tables" do
-    migrate(:up, "mig_d", 2)
-    migrate(:down, "mig_d", 1)
-    migrate(:up, "mig_e", 1)
+  test "down reverts each version, and down to 0 drops the tables" do
+    migrate(:up, "mig_d", 3)
+    migrate(:down, "mig_d", 2)
+    migrate(:up, "mig_e", 2)
 
     assert shape("mig_d") == shape("mig_e")
+    assert version("mig_d") == 2
+
+    migrate(:down, "mig_d", 1)
+    migrate(:up, "mig_c", 1)
+
+    assert shape("mig_d") == shape("mig_c")
     assert version("mig_d") == 1
 
     migrate(:down, "mig_d", 0)

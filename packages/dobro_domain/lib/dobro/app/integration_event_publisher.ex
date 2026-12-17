@@ -118,22 +118,22 @@ defmodule Dobro.App.IntegrationEventPublisher do
     payload =
       event.payload
       |> transform_payload(transform)
-      |> put_author(event.payload)
+      |> put_context(Map.get(event, :metadata))
       |> encode_values()
 
     topic = Keyword.fetch!(opts, :topic)
     name = Keyword.get(opts, :name) || event_name(event)
 
     %{
-      id: event.message_identity.id,
+      id: event.id,
       topic: topic,
       event_name: name,
       payload: payload,
-      causation_id: event.message_identity.id,
+      causation_id: event.id,
       partition_key: fetch_field(event.payload, Keyword.fetch!(opts, :subject_id)),
       subject_type: subject_type(opts, event.payload),
       subject_id: fetch_field(event.payload, Keyword.fetch!(opts, :subject_id)),
-      occurred_at: Map.get(event.payload, :occurred_at)
+      occurred_at: occurred_at(event)
     }
   end
 
@@ -159,15 +159,24 @@ defmodule Dobro.App.IntegrationEventPublisher do
     end
   end
 
-  # Completers (tasks) attribute work to the user who caused the domain event.
-  defp put_author(payload, domain_payload) when is_map(payload) and is_map(domain_payload) do
-    case Map.get(domain_payload, :author_user_id) || Map.get(domain_payload, "author_user_id") do
-      nil -> payload
-      id -> Map.put_new(payload, :author_user_id, id)
-    end
+  # The domain event's envelope travels with the integration event as plain
+  # data: the tenant it happened in and the actor who caused it. Consumers
+  # interpret the actor; the publisher does not.
+  defp put_context(payload, %{} = metadata) when is_map(payload) do
+    payload
+    |> Map.put_new(:tenant_id, Map.get(metadata, :tenant_id))
+    |> Map.put_new(:actor, actor_data(Map.get(metadata, :actor)))
   end
 
-  defp put_author(payload, _), do: payload
+  defp put_context(payload, _), do: payload
+
+  defp actor_data(%{} = actor),
+    do: %{type: Map.get(actor, :type), id: Map.get(actor, :id), name: Map.get(actor, :name)}
+
+  defp actor_data(_), do: nil
+
+  defp occurred_at(%{metadata: %{occurred_at: %DateTime{} = at}}), do: at
+  defp occurred_at(_), do: nil
 
   # Enum members are bare atoms. The bus stores them as strings.
   defp encode_values(map) when is_map(map) and not is_struct(map) do

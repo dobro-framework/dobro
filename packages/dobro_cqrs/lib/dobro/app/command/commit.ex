@@ -32,8 +32,9 @@ defmodule Dobro.App.Command.Commit do
   @doc """
   Persists command side-effects and delivers events according to the resolved strategies.
 
-  Options: `:actor` and `:occurred_at`, stamped onto events by
-  `EventEnrichment.stamp_actor/2`.
+  Options: `:actor` and `:occurred_at`, which `EventEnrichment.stamp_metadata/4`
+  writes into every event's `metadata` with the command's correlation and
+  causation and the commit's tenant.
   """
   @spec run(
           Strategy.t(),
@@ -53,7 +54,7 @@ defmodule Dobro.App.Command.Commit do
         aggregate,
         opts \\ []
       ) do
-    events = EventEnrichment.stamp_actor(events, opts)
+    events = EventEnrichment.stamp_metadata(events, message_identity, tenant, opts)
     {persistence_mod, persistence_opts} = strategies.persistence
     {delivery_mod, delivery_opts} = strategies.event_delivery
     after_persist = strategies.after_persist

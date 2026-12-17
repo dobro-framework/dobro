@@ -15,7 +15,6 @@ defmodule Dobro.Infra.Data.DomainEventOutboxSchema do
   typed_schema "domain_event_outbox" do
     field :stream_name, :string
     field :event_payload, :map
-    field :message_identity, :map
     field :partition_key, :string
     field :xid, :integer, read_after_writes: true
     field :partition_hash, :integer, read_after_writes: true

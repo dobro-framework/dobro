@@ -6,11 +6,11 @@ defmodule Dobro.Ecto.Migrations.Events do
   A host application adds one migration that calls this module, and a new
   migration whenever Dobro's version goes up:
 
-      defmodule MyApp.Repo.Migrations.DobroEventsV2 do
+      defmodule MyApp.Repo.Migrations.DobroEventsV3 do
         use Ecto.Migration
 
-        def up, do: Dobro.Ecto.Migrations.Events.up(version: 2)
-        def down, do: Dobro.Ecto.Migrations.Events.down(version: 1)
+        def up, do: Dobro.Ecto.Migrations.Events.up(version: 3)
+        def down, do: Dobro.Ecto.Migrations.Events.down(version: 2)
       end
 
   `up(version: n)` brings the tables to version `n`. `down(version: n)` takes
@@ -26,13 +26,16 @@ defmodule Dobro.Ecto.Migrations.Events do
      (repeated copies of an event, from earlier redeliveries, are deleted,
      keeping the first), a text dead-letter event id, the inbox, and indexes
      for pruning. The old relay columns (`claimed_at`, `processed_at`) go.
+  3. The domain outbox's `message_identity` column goes: an event's id and
+     provenance are in the encoded event (`event_payload`), as `id` and
+     `metadata`.
 
   Every statement takes `prefix:` (default `"shared"`).
   """
 
   use Ecto.Migration
 
-  @current_version 2
+  @current_version 3
   @default_prefix "shared"
   @version_table "domain_event_outbox"
 
@@ -287,6 +290,18 @@ defmodule Dobro.Ecto.Migrations.Events do
 
     alter table(:domain_event_outbox, prefix: prefix) do
       remove :partition_key
+    end
+  end
+
+  # Version 3: the event's identity and provenance live in the encoded event.
+
+  defp change(3, :up, prefix) do
+    execute("ALTER TABLE #{prefix}.domain_event_outbox DROP COLUMN IF EXISTS message_identity")
+  end
+
+  defp change(3, :down, prefix) do
+    alter table(:domain_event_outbox, prefix: prefix) do
+      add_if_not_exists :message_identity, :map
     end
   end
 

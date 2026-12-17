@@ -14,14 +14,10 @@ end
 
 defmodule Dobro.Runtime.TestFixtures.Happened do
   @moduledoc false
-  defstruct [:payload, :message_identity, :version]
+  defstruct [:id, :version, :metadata, :payload]
 
-  @doc "A domain event with a fresh message id."
+  @doc "A domain event with a fresh id."
   def new(payload \\ %{}, version \\ 1) do
-    %__MODULE__{
-      payload: payload,
-      message_identity: Dobro.Domain.Messages.MessageIdentity.new!(%{id: Ecto.UUID.generate()}),
-      version: version
-    }
+    %__MODULE__{id: Ecto.UUID.generate(), payload: payload, version: version}
   end
 end

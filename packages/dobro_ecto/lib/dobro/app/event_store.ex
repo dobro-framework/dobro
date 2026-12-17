@@ -33,8 +33,10 @@ defmodule Dobro.App.EventStore do
   @doc """
   Appends enriched domain events to a stream inside the current transaction.
 
-  Uses each event's `version` as `event_number`. Conflicts on the unique
-  `(stream_name, event_number)` index return `{:error, :concurrent_modification}`.
+  Each row holds one event's parts (`event_id`, `event_type`, `payload`,
+  `metadata`) with its `version` as `event_number`, and the tenant and time
+  promoted from the metadata. Conflicts on the unique `(stream_name,
+  event_number)` index return `{:error, :concurrent_modification}`.
   """
   @spec append(String.t(), [struct()]) :: :ok | {:error, term()}
   def append(stream_name, events) when is_list(events) do
@@ -43,15 +45,17 @@ defmodule Dobro.App.EventStore do
     rows =
       Enum.map(events, fn event ->
         encoded = DomainEventCodec.encode(event)
-        event_number = Map.fetch!(event, :version)
+        metadata = encoded["metadata"] || %{}
 
         %{
+          event_id: Map.fetch!(encoded, "id"),
           stream_name: stream_name,
-          event_number: event_number,
+          event_number: Map.fetch!(event, :version),
           event_type: encoded["event_type"],
-          event_payload: encoded,
-          message_identity: encoded["message_identity"],
-          version: encoded["version"],
+          payload: encoded["payload"],
+          metadata: encoded["metadata"],
+          tenant_id: Map.get(metadata, :tenant_id),
+          occurred_at: Map.get(metadata, :occurred_at),
           inserted_at: now
         }
       end)
@@ -123,8 +127,15 @@ defmodule Dobro.App.EventStore do
     end
   end
 
-  defp decode_record(%DomainEventRecordSchema{event_payload: payload}) do
-    DomainEventCodec.decode(payload)
+  # The row's parts, reassembled into what the codec wrote.
+  defp decode_record(%DomainEventRecordSchema{} = record) do
+    DomainEventCodec.decode(%{
+      "event_type" => record.event_type,
+      "id" => record.event_id,
+      "version" => record.event_number,
+      "metadata" => record.metadata,
+      "payload" => record.payload
+    })
   end
 
   defp tenant_partition(%Dobro.App.Auth.GlobalContext{}), do: "global"

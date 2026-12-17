@@ -49,7 +49,7 @@ create_table :integration_event_outbox, id: :uuid, default: -> { "gen_random_uui
   t.uuid     :change_set_id
   t.string   :request_id
   t.jsonb    :event_payload,      null: false
-  t.jsonb    :message_identity,   null: false  # {id, correlation_id, causation_id}
+  t.jsonb    :message_identity,   null: false  # {id, correlation_id, causation_id}; see the note on the domain envelope below
   t.datetime :occurred_at,        null: false, precision: 6
   t.datetime :published_at,       precision: 6 # MSK relay later; null in MVP
   t.datetime :inserted_at,        null: false, precision: 6
@@ -103,6 +103,16 @@ Consumers advance after successful handling (ordered by `(inserted_at, id)`).
 ```
 
 Denormalize key fields onto columns (§1.1) for indexes; full document in `event_payload`.
+
+**The domain envelope, as built.** A Dobro domain event carries its provenance
+in `metadata` (`Dobro.Domain.Messages.EventMetadata`: `correlation_id`,
+`causation_id`, `tenant_id`, `actor {type, id, name}`, `occurred_at`), not in
+its payload. Until the integration envelope above has fields for them,
+`Dobro.App.IntegrationEventPublisher` copies `tenant_id` and `actor` from the
+domain event's metadata into the integration payload (`Map.put_new`, so a
+transform's own values win) and takes `occurred_at` and the integration event's
+`id` / `causation_id` from the domain event. Consumers interpret `actor.type`
+themselves. Moving these into the envelope is a follow-up.
 
 ---
 

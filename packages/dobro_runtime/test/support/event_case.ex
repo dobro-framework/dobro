@@ -1,7 +1,7 @@
 defmodule Dobro.Runtime.EventCase do
   @moduledoc """
   Tests against the Postgres test repo, with the event tables migrated by
-  `Dobro.Ecto.Migrations.Events`.
+  `Dobro.Ecto.Migrations.Events` and `Dobro.Ecto.Migrations.EventStore`.
 
   Each test runs in a sandbox transaction. Tag a test `:no_sandbox` when it
   needs real concurrent transactions; it then truncates the event tables when
@@ -19,7 +19,7 @@ defmodule Dobro.Runtime.EventCase do
 
   @tables ~w(shared.domain_event_outbox shared.integration_event_outbox
              shared.integration_subscriptions shared.integration_dead_letters
-             shared.event_inbox public.test_effects)
+             shared.event_inbox event_store.domain_events public.test_effects)
 
   using do
     quote do
@@ -102,7 +102,7 @@ defmodule Dobro.Runtime.EventCase do
       })
     end)
 
-    event.message_identity.id
+    event.id
   end
 
   @doc "Publishes an integration event in its own transaction."

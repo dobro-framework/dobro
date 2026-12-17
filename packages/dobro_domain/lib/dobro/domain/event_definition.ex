@@ -15,11 +15,12 @@ defmodule Dobro.Domain.EventDefinition do
         end
       end
 
-  Events include `:payload`, `:message_identity`, and `:version` fields.
+  Every event has an `id` (generated when it is built), a `version` (its
+  position in the aggregate's stream), its `payload` (the fact) and `metadata`
+  (`Dobro.Domain.Messages.EventMetadata`: correlation, causation, tenant, actor
+  and time, set when the command commits).
   See the [package README](readme.html) for the full event lifecycle.
   """
-
-  alias Dobro.Domain.Messages.MessageIdentity
 
   @doc """
   Macro for defining an event definition
@@ -44,19 +45,22 @@ defmodule Dobro.Domain.EventDefinition do
         import Dobro.Domain.EventDefinition, only: [payload: 1]
 
         alias Dobro.Domain.Id
-        alias Dobro.Domain.Messages.MessageIdentity
+        alias Dobro.Domain.Messages.EventMetadata
 
         schema do
-          field :message_identity, MessageIdentity, required: true
+          field :id, :string, required: true
           field :version, :integer, required: false
+          field :metadata, EventMetadata, required: false
           unquote(block)
         end
 
         @doc """
-        Creates a new event and autogenerates an identity unless one is provided
+        Creates a new event from its payload, generating its id unless one is given.
+
+        `metadata` is not taken here: the commit sets it.
         """
         def new(%{payload: payload} = input) do
-          input = maybe_generate_message_identity(%{payload: payload})
+          input = %{payload: payload, id: Map.get(input, :id) || Id.generate()}
 
           Pipeline.new(
             state: %{value: Map.from_struct(%__MODULE__{})},
@@ -65,20 +69,6 @@ defmodule Dobro.Domain.EventDefinition do
           )
           |> assign_all()
           |> cast()
-        end
-
-        # Generate ids if they are not provided
-        defp maybe_generate_message_identity(%{} = input) do
-          if is_nil(Map.get(input, :message_identity)) do
-            id = Id.generate()
-
-            message_identity =
-              MessageIdentity.new!(%{id: id})
-
-            Map.put(input, :message_identity, message_identity)
-          else
-            input
-          end
         end
 
         @doc """
