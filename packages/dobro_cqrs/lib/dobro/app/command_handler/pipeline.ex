@@ -335,7 +335,7 @@ defmodule Dobro.App.CommandHandler.Pipeline do
   """
   def execute_aggregate(pipeline, call_fn, aggregate_module, opts \\ [], handler_module \\ nil) do
     bind(pipeline, fn pipeline ->
-      strategies = Strategy.resolve(handler_module, opts)
+      strategies = Strategy.resolve(handler_module, opts, aggregate_module)
       {execution_mod, execution_opts} = strategies.execution
 
       execution_mod.execute(

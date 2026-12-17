@@ -104,7 +104,7 @@ Event pollers take `ActorLock` per poll, so with `ActorLock.Postgres` one node d
 
 `ActorLock.Postgres` uses session advisory locks plus an `actor_leases` table for cross-node `whereis`. It needs a **dedicated Postgrex connection** — not PgBouncer/RDS Proxy in transaction pooling mode.
 
-Optimistic concurrency: stateful updates use the aggregate `version` field; event-sourced appends use `event.version` as `event_number` and map unique violations to `:concurrent_modification`.
+Optimistic concurrency: stateful updates use the aggregate `version` field; event-sourced appends use `event.version` as `event_number` and map unique violations to `:concurrent_modification`. A stateful aggregate declaring `event_store: true` does both: its row and its events are written in one transaction, so a conflict on either saves nothing.
 
 ## Supervision tree
 
@@ -137,7 +137,7 @@ When a command handler targets an aggregate with a resolved identity:
 
 1. **`AggregateSupervisor`** starts or finds a GenServer for `(aggregate_module, tenant, identity)`.
 2. The **`AggregateActor`** serialises concurrent requests, loads the aggregate, runs the domain function, and commits via `Dobro.App.Command.Commit`.
-3. Configured **persistence** and **event delivery** strategies run inside the actor (stateful write or event store append, and outbox staging in the same transaction).
+3. Configured **persistence** and **event delivery** strategies run inside the actor (stateful write, event store append, or both for a stateful aggregate with `event_store: true`, and outbox staging in the same transaction).
 4. The **transport** delivers the staged events to the registered handlers.
 
 This ensures that two concurrent updates to the same aggregate instance are processed sequentially, preventing lost updates.
@@ -151,7 +151,7 @@ Commands without an identity use `ExecutionStrategy.Inline` — the same in-proc
 ```
 AggregateActor
   → Command.Commit
-  → PersistenceStrategy (stateful or event-sourced)
+  → PersistenceStrategy (stateful, event-sourced, or stateful + event store)
   → EventDeliveryStrategy.Outbox → Outbox.stage (same transaction)
   → pg_notify on commit → OutboxListener
   → Transport.Postgres poller (per handler and stream)

@@ -51,6 +51,11 @@ repo.query!(
   "CREATE TABLE IF NOT EXISTS public.test_effects (handler text NOT NULL, event_id text NOT NULL)"
 )
 
+# A stateful aggregate's rows, for the tests of saving a row with its history.
+repo.query!(
+  "CREATE TABLE IF NOT EXISTS public.test_plans (case_id bigint PRIMARY KEY, name text, version integer NOT NULL)"
+)
+
 Ecto.Adapters.SQL.Sandbox.mode(repo, :manual)
 
 ExUnit.start()

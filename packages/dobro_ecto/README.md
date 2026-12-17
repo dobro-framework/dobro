@@ -68,6 +68,7 @@ Dobro separates **event-driven state transitions** (domain layer) from **storage
 |----------|--------------|--------|
 | **Stateful persistence** | Write repositories persist aggregate snapshots and events to relational tables | Available |
 | **Event-sourced persistence** | Events appended to an event store; state rebuilt by replay | Available |
+| **Stateful with history** (`event_store: true`) | The row is saved and the events appended to the event store in one transaction, under the stream event sourcing reads | Available |
 
 ### Write path
 
@@ -79,6 +80,7 @@ Command handler (dobro_cqrs)
   → PersistenceStrategy (Stateful or EventSourced)
       → WriteRepo.Persist (stateful) or EventStore.append (event-sourced)
       → EventEnrichment.enrich (identity fields from the saved aggregate)
+      → EventStore.append as well, for a stateful aggregate with event_store: true
   → Event delivery strategy (none, pubsub, or outbox)
       → Outbox staging uses `Dobro.Infra.Data.Outbox` (same package)
 ```
@@ -442,6 +444,10 @@ durable history: one row per event, one column per part (`event_id`,
 with `tenant_id` and `occurred_at` promoted from the metadata.
 `Dobro.Ecto.Migrations.EventStore` creates and versions it;
 `Dobro.App.EventStore.append/2` writes and `read_stream/1` reassembles.
+`aggregate_stream_id/2` names an aggregate instance's stream from its identity
+fields under the tenant's partition; both persistence strategies use it, so a
+stateful aggregate that journals (`event_store: true`) and an event-sourced one
+share the stream shape, and `replay/2` rebuilds either.
 
 ---
 

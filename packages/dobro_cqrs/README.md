@@ -78,13 +78,20 @@ Commands follow a parallel write path through command handlers and write repos �
 
 ## Configuration
 
-Command handling is configured through three independent strategies:
+Command handling is configured through independent strategies:
 
 | Key | Default | Role |
 |-----|---------|------|
 | `:execution_strategy` | `:actor_when_identified` | How aggregate functions run (`:inline`, `:actor`, …) |
-| `:persistence_strategy` | `:stateful` | How state and events are stored (`:stateful`, `:event_sourced`) |
+| `:persistence_strategy` | `:stateful` | Where state comes from: the row (`:stateful`) or replayed events (`:event_sourced`) |
+| `:event_store` | `false` | Whether a command's events are journaled in the event store; `:event_sourced` implies it |
 | `:event_delivery_strategy` | `:none` | Whether a command stages its domain events (`:none`, `:outbox`) |
+
+`persistence_strategy` and `event_store` are orthogonal. A stateful aggregate
+that declares `use Dobro.Domain.Aggregate, persistence_strategy: :stateful,
+event_store: true` saves its row and appends its events to the event store in
+one transaction, under the stream the event-sourced strategy reads, so it
+keeps its history and can move to `:event_sourced` by changing one word.
 
 FM production configuration:
 
@@ -99,7 +106,7 @@ With `:outbox`, the configured domain outbox decides where events are staged
 and how they are delivered: see `config :dobro_runtime, :domain_events` in the
 `dobro_runtime` README.
 
-Per-handler and per-handle overrides are supported — see [Command Strategies RFC](command-strategies.html).
+Per-handler, per-handle and per-aggregate overrides are supported — see [Command Strategies RFC](command-strategies.html).
 
 Commands that declare an **`identity`** block require `dobro_runtime` when using `:actor_when_identified` or `:actor`. Without runtime, handlers return a `:runtime_required` error.
 

@@ -19,7 +19,8 @@ defmodule Dobro.Runtime.EventCase do
 
   @tables ~w(shared.domain_event_outbox shared.integration_event_outbox
              shared.integration_subscriptions shared.integration_dead_letters
-             shared.event_inbox event_store.domain_events public.test_effects)
+             shared.event_inbox event_store.domain_events public.test_effects
+             public.test_plans)
 
   using do
     quote do

@@ -8,8 +8,14 @@ defmodule Dobro.Domain.Aggregate do
 
   ## Options
 
-    * `:persistence_strategy` — optional per-aggregate override (`:stateful` /
-      `:event_sourced`).
+    * `:persistence_strategy` — where the aggregate's state comes from
+      (`:stateful` loads and saves its row, `:event_sourced` appends and
+      replays its events). Optional; the application config decides otherwise.
+    * `:event_store` — whether the aggregate's events are journaled in the
+      event store (`true` / `false`). Optional; `:event_sourced` implies it, and
+      a stateful aggregate declaring `event_store: true` keeps its history in
+      the same transaction as its row, so it can move to `:event_sourced` by
+      changing one word.
 
   ## Identity
 
@@ -50,6 +56,12 @@ defmodule Dobro.Domain.Aggregate do
 
   defmacro __using__(opts \\ []) do
     persistence_strategy = Keyword.get(opts, :persistence_strategy)
+    event_store = Keyword.get(opts, :event_store)
+
+    unless is_nil(event_store) or is_boolean(event_store) do
+      raise ArgumentError,
+            "Dobro.Domain.Aggregate event_store: must be true or false, got: #{inspect(event_store)}"
+    end
 
     if Keyword.has_key?(opts, :identity) do
       raise ArgumentError, """
@@ -84,9 +96,11 @@ defmodule Dobro.Domain.Aggregate do
 
       @before_compile Dobro.Domain.Aggregate
       @persistence_strategy unquote(persistence_strategy)
+      @event_store unquote(event_store)
 
       def __stream_name__, do: "#{__MODULE__}_events"
       def __persistence_strategy__, do: @persistence_strategy
+      def __event_store__, do: @event_store
     end
   end
 
