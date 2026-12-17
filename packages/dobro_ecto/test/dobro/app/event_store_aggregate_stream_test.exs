@@ -7,7 +7,7 @@ defmodule Dobro.App.EventStoreAggregateStreamTest do
   alias Dobro.App.EventStore
 
   defmodule ById do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "event_store_aggregate_stream.by_id"
 
     state do
       field :name, :string
@@ -15,7 +15,10 @@ defmodule Dobro.App.EventStoreAggregateStreamTest do
   end
 
   defmodule ByCase do
-    use Dobro.Domain.Aggregate, persistence_strategy: :stateful, event_store: true
+    use Dobro.Domain.Aggregate,
+      stream: "event_store_aggregate_stream.by_case",
+      persistence_strategy: :stateful,
+      event_store: true
 
     identity do
       field :case_id, :id
@@ -27,7 +30,7 @@ defmodule Dobro.App.EventStoreAggregateStreamTest do
   end
 
   defmodule ByTwo do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "event_store_aggregate_stream.by_two"
 
     identity do
       field :case_id, :id

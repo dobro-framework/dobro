@@ -24,7 +24,7 @@ defmodule Dobro.Domain.Aggregate do
   object. Omitted → default `field :id, :id`. Identity fields are injected into `state`
   as `immutable: true` and must not be redeclared there.
 
-      use Dobro.Domain.Aggregate
+      use Dobro.Domain.Aggregate, stream: "aggregate.aggregate"
 
       identity do
         field :case_id, :id
@@ -59,9 +59,11 @@ defmodule Dobro.Domain.Aggregate do
     event_store = Keyword.get(opts, :event_store)
     stream = Keyword.get(opts, :stream)
 
-    unless is_nil(stream) or (is_binary(stream) and stream != "") do
+    unless is_binary(stream) and stream != "" do
       raise ArgumentError,
-            "Dobro.Domain.Aggregate stream: must be a name such as \"funeral_planning.case\", got: #{inspect(stream)}"
+            "Dobro.Domain.Aggregate needs stream: the name every stream of this aggregate " <>
+              "starts with, such as \"funeral_planning.case\" (got: #{inspect(stream)}). " <>
+              "It is stored for the life of the data, so it is declared, not taken from the module."
     end
 
     unless is_nil(event_store) or is_boolean(event_store) do
@@ -75,7 +77,7 @@ defmodule Dobro.Domain.Aggregate do
 
       Declare identity with an identity do block instead:
 
-          use Dobro.Domain.Aggregate
+          use Dobro.Domain.Aggregate, stream: "aggregate.aggregate_state"
 
           identity do
             field :id, :id
@@ -105,10 +107,8 @@ defmodule Dobro.Domain.Aggregate do
       @event_store unquote(event_store)
 
       # The name every stream of this aggregate starts with, stored for the
-      # life of the data (`Dobro.Domain.Names`): declared with `stream:`, or
-      # the module's until it is.
-      @stream_name unquote(stream) || Dobro.Domain.Names.default_stream_name(__MODULE__)
-      def __stream_name__, do: @stream_name
+      # life of the data (`Dobro.Domain.Names`).
+      def __stream_name__, do: unquote(stream)
       def __persistence_strategy__, do: @persistence_strategy
       def __event_store__, do: @event_store
     end

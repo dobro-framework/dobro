@@ -14,10 +14,9 @@ defmodule Dobro.Domain.Names do
       defevent CaseCreated                         # "funeral_planning.case_created"
       defevent CaseCreated, name: "funeral_planning.case_opened"
 
-  Undeclared, a name is the module's, as `inspect/1` spells it (the stream's
-  with `_events`): unique by construction, and what a move or rename of the
-  module changes. An application declares its names, so that its history
-  survives the module.
+  Both are required: an aggregate without `stream:` and an events module
+  without `namespace:` do not compile, so no stored name is ever a module's,
+  and a move or rename of the module changes no row.
 
   This module finds the module a stored name belongs to, for decoding an
   event and replaying a stream: an index over the modules that export
@@ -26,7 +25,9 @@ defmodule Dobro.Domain.Names do
   first use from the loaded modules and the modules of every application
   that depends on `dobro_domain`, and rebuilt on a miss, so a module loaded
   later is found. Two modules declaring one name is an error, raised when
-  the index is built.
+  the index is built; `verify!/0` builds it on purpose, for an application's
+  boot and its test suite, so a collision fails there and not on the first
+  event.
   """
 
   @key {__MODULE__, :index}
@@ -41,36 +42,37 @@ defmodule Dobro.Domain.Names do
     do: lookup(:aggregates, stream_name)
 
   @doc """
-  Every declared name beside the module-derived name it replaces, for a
-  migration that respells stored rows (`Dobro.Ecto.Migrations.Events` version
-  5, `Dobro.Ecto.Migrations.EventStore` version 3).
+  Builds the index of every loaded name, raising if two modules declare one.
+
+  Call it when the application starts and from its test suite.
+  """
+  @spec verify!() :: :ok
+  def verify! do
+    rebuild()
+    :ok
+  end
+
+  @doc """
+  Every declared name beside the name the module gave its rows before names
+  were declared (the module as `inspect/1` spells it, the stream's with
+  `_events`), for a migration that respells stored rows
+  (`Dobro.Ecto.Migrations.Events` version 5, `Dobro.Ecto.Migrations.EventStore`
+  version 3).
   """
   @spec renames() :: %{streams: %{String.t() => String.t()}, events: %{String.t() => String.t()}}
   def renames do
     index = rebuild()
 
     %{
-      streams: declared(index.aggregates, &default_stream_name/1),
-      events: declared(index.events, &default_event_name/1)
+      streams: Map.new(index.aggregates, fn {name, mod} -> {"#{inspect(mod)}_events", name} end),
+      events: Map.new(index.events, fn {name, mod} -> {inspect(mod), name} end)
     }
   end
 
-  # Each name that differs from the module-derived one, keyed by that one.
-  defp declared(names, default) do
-    for {name, mod} <- names, name != default.(mod), into: %{}, do: {default.(mod), name}
-  end
-
-  @doc "A stream name no declaration replaced: the module's, with `_events`."
-  def default_stream_name(module), do: "#{inspect(module)}_events"
-
-  @doc "An event name no declaration replaced: the module's."
-  def default_event_name(module), do: inspect(module)
-
   @doc false
-  # The name `defevent` gives an event: declared, under its module's
-  # namespace (`case_created` from `CaseCreated`), or the module's.
-  def event_name(module, nil, nil), do: default_event_name(module)
-
+  # The name `defevent` gives an event: declared, or its module's last
+  # segment in snake_case under the module's namespace (`case_created` from
+  # `CaseCreated`).
   def event_name(module, nil, namespace) when is_binary(namespace),
     do: "#{namespace}.#{module |> Module.split() |> List.last() |> Macro.underscore()}"
 

@@ -19,26 +19,8 @@ defmodule Dobro.Domain.NamesTest do
     end
   end
 
-  defmodule UnnamedEvents do
-    use Dobro.Domain.EventDefinition
-
-    defevent Happened do
-      payload do
-        field :id, :id
-      end
-    end
-  end
-
   defmodule NamedThing do
     use Dobro.Domain.Aggregate, stream: "names_test.thing"
-
-    state do
-      field :name, :string
-    end
-  end
-
-  defmodule UnnamedThing do
-    use Dobro.Domain.Aggregate
 
     state do
       field :name, :string
@@ -50,31 +32,19 @@ defmodule Dobro.Domain.NamesTest do
     :ok
   end
 
-  test "an event is named under its module's namespace, exactly by name:, or by its module" do
+  test "an event is named under its module's namespace, or exactly by name:" do
     assert NamedEvents.ThingCreated.__event_name__() == "names_test.thing_created"
     assert NamedEvents.ThingRenamed.__event_name__() == "names_test.thing_given_a_name"
-
-    assert UnnamedEvents.Happened.__event_name__() ==
-             "Dobro.Domain.NamesTest.UnnamedEvents.Happened"
   end
 
-  test "an aggregate's stream is named by stream:, or by its module" do
+  test "an aggregate's stream is named by stream:" do
     assert NamedThing.__stream_name__() == "names_test.thing"
-    assert UnnamedThing.__stream_name__() == "Dobro.Domain.NamesTest.UnnamedThing_events"
   end
 
-  test "a stored name finds its module, declared or not" do
+  test "a stored name finds its module" do
     assert Names.event_module("names_test.thing_created") == {:ok, NamedEvents.ThingCreated}
     assert Names.event_module("names_test.thing_given_a_name") == {:ok, NamedEvents.ThingRenamed}
-
-    assert Names.event_module("Dobro.Domain.NamesTest.UnnamedEvents.Happened") ==
-             {:ok, UnnamedEvents.Happened}
-
     assert Names.aggregate_module("names_test.thing") == {:ok, NamedThing}
-
-    assert Names.aggregate_module("Dobro.Domain.NamesTest.UnnamedThing_events") ==
-             {:ok, UnnamedThing}
-
     assert Names.event_module("names_test.no_such_thing") == :error
     assert Names.aggregate_module("names_test.nothing") == :error
   end
@@ -95,29 +65,64 @@ defmodule Dobro.Domain.NamesTest do
     assert Names.event_module("names_test.late") == {:ok, LateEvents.Late}
   end
 
-  test "renames pair each declared name with the module-derived one it replaces" do
+  test "renames pair each declared name with the name its module gave rows before" do
     %{streams: streams, events: events} = Names.renames()
 
     assert streams["Dobro.Domain.NamesTest.NamedThing_events"] == "names_test.thing"
-    refute Map.has_key?(streams, "Dobro.Domain.NamesTest.UnnamedThing_events")
     assert events["Dobro.Domain.NamesTest.NamedEvents.ThingCreated"] == "names_test.thing_created"
 
     assert events["Dobro.Domain.NamesTest.NamedEvents.ThingRenamed"] ==
              "names_test.thing_given_a_name"
-
-    refute Map.has_key?(events, "Dobro.Domain.NamesTest.UnnamedEvents.Happened")
   end
 
-  test "a name must be a non-empty string" do
-    assert_raise ArgumentError, ~r/stream: must be a name/, fn ->
-      defmodule BadStream do
-        use Dobro.Domain.Aggregate, stream: ""
+  test "verify! builds the index of every loaded name" do
+    assert Names.verify!() == :ok
+  end
+
+  test "an aggregate without a stream name does not compile" do
+    assert_raise ArgumentError, ~r/needs stream:/, fn ->
+      defmodule Unnamed do
+        use Dobro.Domain.Aggregate
       end
     end
 
-    assert_raise ArgumentError, ~r/namespace: must be a name/, fn ->
+    assert_raise ArgumentError, ~r/needs stream:/, fn ->
+      defmodule BlankStream do
+        use Dobro.Domain.Aggregate, stream: ""
+      end
+    end
+  end
+
+  test "an events module without a namespace does not compile" do
+    assert_raise ArgumentError, ~r/needs namespace:/, fn ->
+      defmodule UnnamedEvents do
+        use Dobro.Domain.EventDefinition
+      end
+    end
+
+    assert_raise ArgumentError, ~r/needs namespace:/, fn ->
       defmodule BadNamespace do
         use Dobro.Domain.EventDefinition, namespace: :orders
+      end
+    end
+  end
+
+  test "two events of one module with one name do not compile" do
+    assert_raise ArgumentError, ~r/already has an event named "names_test.twice"/, fn ->
+      defmodule TwiceEvents do
+        use Dobro.Domain.EventDefinition, namespace: "names_test"
+
+        defevent Twice do
+          payload do
+            field :id, :id
+          end
+        end
+
+        defevent TwiceAgain, name: "names_test.twice" do
+          payload do
+            field :id, :id
+          end
+        end
       end
     end
   end

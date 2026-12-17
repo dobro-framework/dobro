@@ -5,7 +5,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   alias Dobro.Domain.Aggregate.HelpersTest.{Events, Widget}
 
   defmodule Events do
-    use Dobro.Domain.EventDefinition
+    use Dobro.Domain.EventDefinition, namespace: "helpers.events"
 
     defevent WidgetCreated do
       payload do
@@ -24,7 +24,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule Widget do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "helpers.widget"
 
     state do
       field(:name, :string, required: true)
@@ -95,7 +95,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule UuidEvents do
-    use Dobro.Domain.EventDefinition
+    use Dobro.Domain.EventDefinition, namespace: "helpers.uuid_events"
 
     defevent UuidWidgetCreated do
       payload do
@@ -106,7 +106,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule UuidWidget do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "helpers.uuid_widget"
 
     identity do
       field(:uuid, :id)
@@ -148,7 +148,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule UpdateEvents do
-    use Dobro.Domain.EventDefinition
+    use Dobro.Domain.EventDefinition, namespace: "helpers.update_events"
 
     defevent WidgetDetailsUpdated do
       payload do
@@ -167,7 +167,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule UpdatableWidget do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "helpers.updatable_widget"
     import Dobro.State
 
     state do
@@ -193,7 +193,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule AnyChangeWidget do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "helpers.any_change_widget"
     import Dobro.State
 
     state do
@@ -219,7 +219,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule ConditionWidget do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "helpers.condition_widget"
     import Dobro.State
 
     state do
@@ -245,7 +245,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule IdentifiedWidget do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "helpers.identified_widget"
     import Dobro.State
 
     identity do
@@ -332,7 +332,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule WorkspaceEvents do
-    use Dobro.Domain.EventDefinition
+    use Dobro.Domain.EventDefinition, namespace: "helpers.workspace_events"
 
     defevent WidgetNoted do
       payload do
@@ -344,7 +344,7 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
   end
 
   defmodule WorkspaceWidget do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "helpers.workspace_widget"
 
     state do
       field(:name, :string, required: true)

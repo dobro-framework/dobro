@@ -34,8 +34,8 @@ defmodule Dobro.Ecto.Migrations.Events do
      events, handler modules and patterns of cursors, the inbox and dead
      letters.
   5. Declared names (`Dobro.Domain.Names`): every stream name and
-     `event_type` an aggregate or event declares replaces the module-derived
-     one in the outbox, the cursors and the dead letters. The renames come
+     `event_type` an aggregate or event declares replaces the module's name
+     (the rows' name before names were declared) in the outbox, the cursors and the dead letters. The renames come
      from the modules loaded when the migration runs (`Names.renames/0`), or
      from `renames:` (`%{streams: %{old => new}, events: %{old => new}}`).
 
@@ -367,7 +367,7 @@ defmodule Dobro.Ecto.Migrations.Events do
     """)
   end
 
-  # Version 5: declared names replace module-derived ones.
+  # Version 5: declared names replace the modules' names.
 
   defp change(5, :up, prefix, opts), do: respell(prefix, renames(opts))
   defp change(5, :down, prefix, opts), do: respell(prefix, invert(renames(opts)))

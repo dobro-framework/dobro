@@ -489,13 +489,13 @@ defapply Events.TemplateDeleted
 
 ### Stream names
 
-Every aggregate defines `__stream_name__/0`: the name every stream of its instances starts with, which event handlers and projectors subscribe to, cursors are kept on, and the event store and outbox file events under. It is stored for the life of the data, so an application declares it apart from the module:
+Every aggregate defines `__stream_name__/0`: the name every stream of its instances starts with, which event handlers and projectors subscribe to, cursors are kept on, and the event store and outbox file events under. It is stored for the life of the data, so it is declared apart from the module, and an aggregate without it does not compile:
 
 ```elixir
 use Dobro.Domain.Aggregate, stream: "offices.office"
 ```
 
-Undeclared, it is the module's name with `_events` (`"MyApp.Office_events"`), which a move or rename of the module would change. Events are named the same way (`namespace:` on `Dobro.Domain.EventDefinition`, `name:` on `defevent`), and `Dobro.Domain.Names` finds the module behind a stored name.
+Events are named the same way (`namespace:` on `Dobro.Domain.EventDefinition`, required; `name:` on a `defevent` renamed after its rows were written), and `Dobro.Domain.Names` finds the module behind a stored name. Call `Dobro.Domain.Names.verify!/0` when the application starts and from its test suite: two modules declaring one name fail there.
 
 ---
 

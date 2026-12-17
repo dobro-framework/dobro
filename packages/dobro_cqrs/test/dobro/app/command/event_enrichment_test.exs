@@ -192,7 +192,7 @@ defmodule Dobro.App.Command.EventEnrichmentTest do
     end
 
     defmodule Keyed do
-      use Dobro.Domain.Aggregate
+      use Dobro.Domain.Aggregate, stream: "event_enrichment.keyed"
 
       identity :subject, Ref
 

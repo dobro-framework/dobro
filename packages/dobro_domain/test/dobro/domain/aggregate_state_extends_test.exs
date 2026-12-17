@@ -2,7 +2,7 @@ defmodule Dobro.Domain.AggregateStateExtendsTest do
   use ExUnit.Case, async: true
 
   defmodule Sample do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "aggregate_state_extends.sample"
 
     defschema Fields do
       field :name, :string, required: true
@@ -16,7 +16,7 @@ defmodule Dobro.Domain.AggregateStateExtendsTest do
   end
 
   defmodule ExtendsOnly do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "aggregate_state_extends.extends_only"
 
     defschema Fields do
       field :name, :string, required: true
@@ -26,7 +26,7 @@ defmodule Dobro.Domain.AggregateStateExtendsTest do
   end
 
   defmodule Configured do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "aggregate_state_extends.configured"
 
     defschema Fields do
       field :name, :string, trim: true

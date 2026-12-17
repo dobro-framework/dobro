@@ -57,7 +57,7 @@ defmodule Dobro.App.DomainEventCodec do
   defp event_type(module) do
     if function_exported?(module, :__event_name__, 0),
       do: module.__event_name__(),
-      else: Names.default_event_name(module)
+      else: inspect(module)
   end
 
   defp event_module(event_type) do

@@ -50,7 +50,10 @@ defmodule Dobro.App.Command.StrategyTest do
   end
 
   defmodule Journaled do
-    use Dobro.Domain.Aggregate, persistence_strategy: :stateful, event_store: true
+    use Dobro.Domain.Aggregate,
+      stream: "strategy.journaled",
+      persistence_strategy: :stateful,
+      event_store: true
 
     state do
       field :name, :string
@@ -58,7 +61,7 @@ defmodule Dobro.App.Command.StrategyTest do
   end
 
   defmodule Sourced do
-    use Dobro.Domain.Aggregate, persistence_strategy: :event_sourced
+    use Dobro.Domain.Aggregate, stream: "strategy.sourced", persistence_strategy: :event_sourced
 
     state do
       field :name, :string
@@ -66,7 +69,7 @@ defmodule Dobro.App.Command.StrategyTest do
   end
 
   defmodule Undeclared do
-    use Dobro.Domain.Aggregate
+    use Dobro.Domain.Aggregate, stream: "strategy.undeclared"
 
     state do
       field :name, :string
@@ -128,7 +131,10 @@ defmodule Dobro.App.Command.StrategyTest do
 
       assert_raise ArgumentError, ~r/cannot be combined with event_store: false/, fn ->
         defmodule SourcedWithoutStore do
-          use Dobro.Domain.Aggregate, persistence_strategy: :event_sourced, event_store: false
+          use Dobro.Domain.Aggregate,
+            stream: "strategy.sourced_without_store",
+            persistence_strategy: :event_sourced,
+            event_store: false
 
           state do
             field :name, :string

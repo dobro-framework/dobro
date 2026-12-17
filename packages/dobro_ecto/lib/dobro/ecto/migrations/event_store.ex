@@ -29,8 +29,8 @@ defmodule Dobro.Ecto.Migrations.EventStore do
   2. `stream_name` and `event_type` spelled as `inspect/1` spells a module,
      without the `Elixir.` prefix the atom's text carries.
   3. Declared names (`Dobro.Domain.Names`): every stream name and
-     `event_type` an aggregate or event declares replaces the module-derived
-     one. The renames come from the modules loaded when the migration runs
+     `event_type` an aggregate or event declares replaces the module's name
+     (the rows' name before names were declared). The renames come from the modules loaded when the migration runs
      (`Names.renames/0`), or from `renames:` (`%{streams: %{old => new},
      events: %{old => new}}`).
 
@@ -168,7 +168,7 @@ defmodule Dobro.Ecto.Migrations.EventStore do
     """)
   end
 
-  # Version 3: declared names replace module-derived ones.
+  # Version 3: declared names replace the modules' names.
 
   defp change(3, :up, prefix, opts), do: respell(prefix, renames(opts))
   defp change(3, :down, prefix, opts), do: respell(prefix, Events.invert(renames(opts)))

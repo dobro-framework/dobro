@@ -13,7 +13,7 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
   alias Dobro.Runtime.Persistence
 
   defmodule Events do
-    use Dobro.Domain.EventDefinition
+    use Dobro.Domain.EventDefinition, namespace: "stateful_event_store.events"
 
     defevent PlanOpened do
       payload do
@@ -31,7 +31,10 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
   end
 
   defmodule Plan do
-    use Dobro.Domain.Aggregate, persistence_strategy: :stateful, event_store: true
+    use Dobro.Domain.Aggregate,
+      stream: "stateful_event_store.plan",
+      persistence_strategy: :stateful,
+      event_store: true
 
     identity do
       field :case_id, :id
@@ -69,7 +72,9 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
 
   # The same plan declared event-sourced: what its actor replays.
   defmodule SourcedPlan do
-    use Dobro.Domain.Aggregate, persistence_strategy: :event_sourced
+    use Dobro.Domain.Aggregate,
+      stream: "stateful_event_store.sourced_plan",
+      persistence_strategy: :event_sourced
 
     identity do
       field :case_id, :id
@@ -186,8 +191,8 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
     assert stream == "#{Plan.__stream_name__()}/id:9/case_id:7"
 
     assert history() == [
-             [stream, 1, "Dobro.Runtime.StatefulEventStoreTest.Events.PlanOpened", 9],
-             [stream, 2, "Dobro.Runtime.StatefulEventStoreTest.Events.PlanRenamed", 9]
+             [stream, 1, "stateful_event_store.events.plan_opened", 9],
+             [stream, 2, "stateful_event_store.events.plan_renamed", 9]
            ]
 
     assert plans() == [[7, "Summer", 2]]
@@ -221,7 +226,7 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
 
     assert [
              [_, 1, _, _],
-             [_, 2, "Dobro.Runtime.StatefulEventStoreTest.Events.PlanRenamed", _]
+             [_, 2, "stateful_event_store.events.plan_renamed", _]
            ] = history()
   end
 

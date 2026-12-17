@@ -10,7 +10,7 @@ end
 
 defmodule Dobro.TestSupport.SampleTypedEvents do
   @moduledoc false
-  use Dobro.Domain.EventDefinition
+  use Dobro.Domain.EventDefinition, namespace: "sample_typed_event.sample_typed_events"
 
   alias Dobro.TestSupport.SampleContact
 
