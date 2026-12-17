@@ -119,7 +119,7 @@ This is true for create, update, and delete flows. Deletes emit `*Deleted` event
 | **Stateful persistence** | Aggregate state is stored in relational tables via write repositories. Domain events are persisted alongside state and published to subscribers. Optimistic concurrency is enforced through a `version` field (`:concurrent_modification` on conflict). | Available |
 | **Event-sourced persistence** | Aggregate state is derived from an append-only event stream. Commands append events (using event `version` as `event_number`); state is rebuilt by replay. Unique stream/version conflicts map to `:concurrent_modification`. | Available |
 
-Both strategies use the same domain model, command handlers, and event definitions. Persistence strategies determine which storage applies to each aggregate. You can mix strategies across bounded contexts in the same application.
+Both strategies use the same domain model, command handlers, and event definitions. Persistence strategies determine which storage applies to each aggregate. You can mix strategies across bounded contexts in the same application. The journal is a separate switch: an aggregate declaring `use Dobro.Domain.Aggregate, persistence_strategy: :stateful, event_store: true` saves its row and appends its events to the event store in one transaction, so it keeps a replayable history and can become event-sourced later by changing one word.
 
 ### Event delivery
 

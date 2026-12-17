@@ -107,7 +107,7 @@ if Code.ensure_loaded?(Igniter) do
       @moduledoc \"\"\"
       #{meta.aggregate_name} aggregate
       \"\"\"
-      use Dobro.Domain.Aggregate
+      use Dobro.Domain.Aggregate, stream: "#{meta.context_atom}.#{Macro.underscore(meta.aggregate_name)}"
       alias #{inspect(meta.bc_module)}.Domain.Events
 
       state do
@@ -163,7 +163,7 @@ if Code.ensure_loaded?(Igniter) do
       @moduledoc \"\"\"
       Domain events for #{inspect(meta.bc_module)}
       \"\"\"
-      use Dobro.Domain.EventDefinition
+      use Dobro.Domain.EventDefinition, namespace: "#{meta.context_atom}"
       use Dobro.Contract
 
       defevent #{meta.aggregate_name}Created do
@@ -262,7 +262,7 @@ if Code.ensure_loaded?(Igniter) do
       """)
     end
 
-    defp create_queries(igniter, meta, fields, tenant?) do
+    defp create_queries(igniter, meta, fields, _tenant?) do
       queries = Module.concat([meta.bc_module, App, :"#{meta.aggregate_name}Queries"])
       port = Module.concat([meta.bc_module, Ports, :"#{meta.aggregate_name}ReadRepo"])
 
@@ -275,13 +275,6 @@ if Code.ensure_loaded?(Igniter) do
         Enum.map_join(fields, "\n", fn {name, type} ->
           "    field :#{name}, #{inspect(type)}"
         end)
-
-      tenant_payload =
-        if tenant? do
-          "      field :tenant_id, :id, required: true"
-        else
-          ""
-        end
 
       Helpers.create_module_unless_exists(igniter, queries, """
       @moduledoc false
@@ -307,7 +300,6 @@ if Code.ensure_loaded?(Igniter) do
       defquery Get#{meta.aggregate_name} do
         description "Fetch a #{meta.singular} by id."
         payload do
-      #{tenant_payload}
           field :id, :id, required: true
         end
         result #{meta.aggregate_name}
@@ -316,7 +308,6 @@ if Code.ensure_loaded?(Igniter) do
       defquery List#{meta.list_name} do
         description "List #{meta.table}."
         payload do
-      #{tenant_payload}
           field :query, Query
         end
         result #{meta.aggregate_name}List

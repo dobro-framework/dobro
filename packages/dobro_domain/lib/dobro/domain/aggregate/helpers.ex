@@ -95,11 +95,19 @@ defmodule Dobro.Domain.Aggregate.Helpers do
     |> finalize(:value)
   end
 
+  # The identity the payload carries lands on the aggregate whether or not the
+  # `defapply` lists it, so a replay from the first event restores it.
   def apply_event(aggregate_module, aggregate, %{} = event, fields) when is_list(fields) do
     pipeline(aggregate_module, aggregate, event.payload)
-    |> hydrate(fields)
+    |> hydrate(Enum.uniq(fields ++ identity_in(aggregate_module, event.payload)))
     |> put_in_value(:version, event.version)
     |> finalize(:value)
+  end
+
+  defp identity_in(aggregate_module, payload) do
+    for field <- aggregate_module.__identity_fields__(),
+        not is_nil(Map.get(payload, field)),
+        do: field
   end
 
   def apply_changes(aggregate_module, %Pipeline{} = pipeline) do

@@ -8,8 +8,14 @@ defmodule Dobro.Domain.Aggregate do
 
   ## Options
 
-    * `:persistence_strategy` — optional per-aggregate override (`:stateful` /
-      `:event_sourced`).
+    * `:persistence_strategy` — where the aggregate's state comes from
+      (`:stateful` loads and saves its row, `:event_sourced` appends and
+      replays its events). Optional; the application config decides otherwise.
+    * `:event_store` — whether the aggregate's events are journaled in the
+      event store (`true` / `false`). Optional; `:event_sourced` implies it, and
+      a stateful aggregate declaring `event_store: true` keeps its history in
+      the same transaction as its row, so it can move to `:event_sourced` by
+      changing one word.
 
   ## Identity
 
@@ -18,17 +24,18 @@ defmodule Dobro.Domain.Aggregate do
   object. Omitted → default `field :id, :id`. Identity fields are injected into `state`
   as `immutable: true` and must not be redeclared there.
 
-      use Dobro.Domain.Aggregate
+      use Dobro.Domain.Aggregate, stream: "aggregate.aggregate"
 
       identity do
         field :case_id, :id
       end
 
       state do
-        field :tenant_id, :id, required: true
+        field :name, :string, required: true
       end
 
-  See `__identity_fields__/0`.
+  Tenancy is a partition of the context, not state: an aggregate never holds
+  `tenant_id`. See `__identity_fields__/0`.
 
   See the [package README](readme.html) for a complete guide with examples.
   """
@@ -49,6 +56,20 @@ defmodule Dobro.Domain.Aggregate do
 
   defmacro __using__(opts \\ []) do
     persistence_strategy = Keyword.get(opts, :persistence_strategy)
+    event_store = Keyword.get(opts, :event_store)
+    stream = Keyword.get(opts, :stream)
+
+    unless is_binary(stream) and stream != "" do
+      raise ArgumentError,
+            "Dobro.Domain.Aggregate needs stream: the name every stream of this aggregate " <>
+              "starts with, such as \"funeral_planning.case\" (got: #{inspect(stream)}). " <>
+              "It is stored for the life of the data, so it is declared, not taken from the module."
+    end
+
+    unless is_nil(event_store) or is_boolean(event_store) do
+      raise ArgumentError,
+            "Dobro.Domain.Aggregate event_store: must be true or false, got: #{inspect(event_store)}"
+    end
 
     if Keyword.has_key?(opts, :identity) do
       raise ArgumentError, """
@@ -56,7 +77,7 @@ defmodule Dobro.Domain.Aggregate do
 
       Declare identity with an identity do block instead:
 
-          use Dobro.Domain.Aggregate
+          use Dobro.Domain.Aggregate, stream: "aggregate.aggregate_state"
 
           identity do
             field :id, :id
@@ -83,9 +104,13 @@ defmodule Dobro.Domain.Aggregate do
 
       @before_compile Dobro.Domain.Aggregate
       @persistence_strategy unquote(persistence_strategy)
+      @event_store unquote(event_store)
 
-      def __stream_name__, do: "#{__MODULE__}_events"
+      # The name every stream of this aggregate starts with, stored for the
+      # life of the data (`Dobro.Domain.Names`).
+      def __stream_name__, do: unquote(stream)
       def __persistence_strategy__, do: @persistence_strategy
+      def __event_store__, do: @event_store
     end
   end
 

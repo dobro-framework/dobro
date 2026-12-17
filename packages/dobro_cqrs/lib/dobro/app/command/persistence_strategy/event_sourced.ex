@@ -14,13 +14,7 @@ defmodule Dobro.App.Command.PersistenceStrategy.EventSourced do
   @impl true
   def persist(unit_of_work, events, tenant, message_identity, _opts) do
     enriched = EventEnrichment.enrich(events, message_identity, unit_of_work, tenant)
-
-    stream_name =
-      EventStore.stream_id(
-        unit_of_work.aggregate.__struct__,
-        tenant,
-        stream_identity(unit_of_work.aggregate)
-      )
+    stream_name = EventStore.aggregate_stream_id(unit_of_work.aggregate, tenant)
 
     case EventStore.append(stream_name, enriched) do
       :ok -> {:ok, unit_of_work, enriched}
@@ -30,7 +24,4 @@ defmodule Dobro.App.Command.PersistenceStrategy.EventSourced do
 
   @impl true
   def transactional_persist?(_unit_of_work, _events, _tenant, _opts), do: true
-
-  defp stream_identity(%{id: id}) when not is_nil(id), do: %{id: id}
-  defp stream_identity(_), do: nil
 end

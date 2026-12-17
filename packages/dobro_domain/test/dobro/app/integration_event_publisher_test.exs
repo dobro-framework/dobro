@@ -1,36 +1,108 @@
 defmodule Dobro.App.IntegrationEventPublisherTest do
   use ExUnit.Case, async: true
 
+  alias Dobro.Domain.Messages.EventMetadata
+
   defmodule WidgetCreated do
-    defstruct [:payload, :message_identity]
+    defstruct [:id, :version, :metadata, :payload]
+  end
+
+  @at ~U[2026-01-02 03:04:05Z]
+
+  defp metadata(overrides \\ %{}) do
+    EventMetadata.new!(
+      Map.merge(
+        %{
+          correlation_id: "corr-1",
+          causation_id: "cmd-1",
+          tenant_id: 1,
+          actor: %{type: "user", id: 3, name: "Ada"},
+          occurred_at: @at
+        },
+        overrides
+      )
+    )
   end
 
   test "build produces snake_case event_name and BC topic" do
-    event = %WidgetCreated{
-      payload: %{id: 7, tenant_id: 1},
-      message_identity: %{id: "evt-1"}
-    }
+    event = %WidgetCreated{id: "evt-1", metadata: metadata(), payload: %{id: 7}}
 
     built =
       Dobro.App.IntegrationEventPublisher.build(
         event,
         [stream_name: "Widget", subject_id: :id],
         [topic: "widgets", subject_type: "widget"],
-        fn e -> %{id: e.id, tenant_id: e.tenant_id} end
+        fn e -> %{id: e.id} end
       )
 
     assert built.topic == "widgets"
     assert built.event_name == "widget_created"
     assert built.subject_type == "widget"
     assert built.subject_id == 7
-    assert built.payload == %{id: 7, tenant_id: 1}
+    assert built.payload.id == 7
+  end
+
+  test "the integration event is identified and caused by the domain event, at its time" do
+    event = %WidgetCreated{id: "evt-1", metadata: metadata(), payload: %{id: 7}}
+
+    built =
+      Dobro.App.IntegrationEventPublisher.build(
+        event,
+        [stream_name: "Widget", subject_id: :id],
+        [topic: "widgets", subject_type: "widget"],
+        fn e -> %{id: e.id} end
+      )
+
+    assert built.id == "evt-1"
+    assert built.causation_id == "evt-1"
+    assert built.occurred_at == @at
+  end
+
+  test "the tenant and the actor travel with the payload as plain data" do
+    event = %WidgetCreated{id: "evt-1", metadata: metadata(), payload: %{id: 7}}
+
+    built =
+      Dobro.App.IntegrationEventPublisher.build(
+        event,
+        [stream_name: "Widget", subject_id: :id],
+        [topic: "widgets", subject_type: "widget"],
+        fn e -> %{id: e.id} end
+      )
+
+    assert built.payload == %{id: 7, tenant_id: 1, actor: %{type: "user", id: 3, name: "Ada"}}
+  end
+
+  test "a transform's own tenant and actor are kept; a global event has no tenant" do
+    event = %WidgetCreated{id: "evt-1", metadata: metadata(%{tenant_id: nil}), payload: %{id: 7}}
+
+    built =
+      Dobro.App.IntegrationEventPublisher.build(
+        event,
+        [stream_name: "Widget", subject_id: :id],
+        [topic: "widgets", subject_type: "widget"],
+        fn _e -> %{actor: %{type: "system"}} end
+      )
+
+    assert built.payload == %{tenant_id: nil, actor: %{type: "system"}}
+  end
+
+  test "an event without metadata is published without context" do
+    event = %WidgetCreated{id: "evt-1", payload: %{id: 7}}
+
+    built =
+      Dobro.App.IntegrationEventPublisher.build(
+        event,
+        [stream_name: "Widget", subject_id: :id],
+        [topic: "widgets", subject_type: "widget"],
+        fn e -> %{id: e.id} end
+      )
+
+    assert built.payload == %{id: 7}
+    assert built.occurred_at == nil
   end
 
   test "name override replaces the default event name" do
-    event = %WidgetCreated{
-      payload: %{id: 7},
-      message_identity: %{id: "evt-2"}
-    }
+    event = %WidgetCreated{id: "evt-2", metadata: metadata(), payload: %{id: 7}}
 
     built =
       Dobro.App.IntegrationEventPublisher.build(
@@ -44,10 +116,7 @@ defmodule Dobro.App.IntegrationEventPublisherTest do
   end
 
   test "enum atoms in the public payload are stored as strings" do
-    event = %WidgetCreated{
-      payload: %{id: 7, author_user_id: 3},
-      message_identity: %{id: "evt-3"}
-    }
+    event = %WidgetCreated{id: "evt-3", metadata: metadata(), payload: %{id: 7}}
 
     built =
       Dobro.App.IntegrationEventPublisher.build(
@@ -73,14 +142,16 @@ defmodule Dobro.App.IntegrationEventPublisherTest do
              skipped: false,
              tags: ["draft", "open"],
              original: %{status: "closed", note: "kept"},
-             author_user_id: 3
+             tenant_id: 1,
+             actor: %{type: "user", id: 3, name: "Ada"}
            }
   end
 
   test "subject_id and subject_type read a path into a field holding a value" do
     event = %WidgetCreated{
-      payload: %{subject: %{type: "case", id: "c-1"}, name: "Call"},
-      message_identity: %{id: "evt-4"}
+      id: "evt-4",
+      metadata: metadata(),
+      payload: %{subject: %{type: "case", id: "c-1"}, name: "Call"}
     }
 
     built =
@@ -97,7 +168,7 @@ defmodule Dobro.App.IntegrationEventPublisherTest do
   end
 
   test "a path through a field with no value reads nil" do
-    event = %WidgetCreated{payload: %{subject: nil}, message_identity: %{id: "evt-5"}}
+    event = %WidgetCreated{id: "evt-5", metadata: metadata(), payload: %{subject: nil}}
 
     built =
       Dobro.App.IntegrationEventPublisher.build(

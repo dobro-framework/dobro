@@ -2,72 +2,77 @@ defmodule Dobro.App.Command.EventEnrichment do
   @moduledoc """
   Enriches domain events during command commit.
 
-  Adds command message identity, aggregate identity fields, and tenant_id
-  (from the commit tenant context) before events are stored or delivered.
+  `stamp_metadata/4` sets each event's envelope (`Dobro.Domain.Messages.EventMetadata`):
+  correlation and causation from the command's message identity, the tenant from
+  the commit's tenant context (nil under a global context), the actor as plain
+  data (`type`, `id`, `name`) and the time. The framework knows no "author": the
+  application interprets the actor.
 
-  `tenant_id` is only written when the payload declares the field and it is
-  nil/missing — aggregates stay tenant-free; events carry tenant for consumers
-  that cannot look up by id alone (tenant-schema persistence).
-
-  `stamp_actor/2` adds who caused the event and when (`author_user_id`,
-  `author_name`, `occurred_at`) the same way, so domain contracts do not carry
-  the caller.
+  `enrich/4` fills an event payload's aggregate identity fields from the saved
+  aggregate, so an event raised before a database-assigned id exists carries
+  it. That is the only change a commit makes to a payload: a payload field is
+  domain state, and tenancy and provenance are not.
   """
 
+  alias Dobro.App.Auth.SystemActor
   alias Dobro.App.Auth.TenantContext
-  alias Dobro.Domain.Messages.MessageIdentity
+  alias Dobro.Domain.Messages.EventMetadata
   alias Dobro.Infra.Data.WriteRepo.UnitOfWork
 
-  @doc "Enriches events with message identity, aggregate identity, and tenant_id."
-  @spec enrich([term()], term(), UnitOfWork.t(), TenantContext.t() | nil) :: [term()]
-  def enrich(events, message_identity, unit_of_work, tenant \\ nil) do
-    Enum.map(events, fn event ->
-      enrich_event(event, message_identity, unit_of_work, tenant)
-    end)
-  end
-
   @doc """
-  Stamps `author_user_id`, `author_name` and `occurred_at` onto event payloads
-  that declare them and leave them blank.
+  Sets every event's `metadata` from the command that raised it.
 
-  Options: `:actor` (the execution-context actor) and `:occurred_at`
+  `message_identity` is the command's: its `id` becomes the events'
+  `causation_id`, and its `correlation_id` (or, when it has none, its `id`)
+  their `correlation_id`. `tenant` is the commit's tenant context, or nil.
+  Options: `:actor` (the execution-context actor; `nil` records an
+  `"anonymous"` actor and a `SystemActor` a `"system"` one) and `:occurred_at`
   (defaults to now).
+
+  Events without a `metadata` field (ad-hoc structs) are left as they are.
   """
-  @spec stamp_actor([term()], keyword()) :: [term()]
-  def stamp_actor(events, opts \\ []) do
-    {author_user_id, author_name} = author(Keyword.get(opts, :actor))
-    occurred_at = Keyword.get_lazy(opts, :occurred_at, &DateTime.utc_now/0)
+  @spec stamp_metadata([term()], map(), TenantContext.t() | nil, keyword()) :: [term()]
+  def stamp_metadata(events, message_identity, tenant, opts \\ []) do
+    command_id = Map.get(message_identity, :id)
+
+    metadata =
+      EventMetadata.new!(%{
+        correlation_id: Map.get(message_identity, :correlation_id) || command_id,
+        causation_id: command_id,
+        tenant_id: tenant_id(tenant),
+        actor: actor_data(Keyword.get(opts, :actor)),
+        occurred_at: Keyword.get_lazy(opts, :occurred_at, &DateTime.utc_now/0)
+      })
 
     Enum.map(events, fn
-      %{payload: payload} = event when is_map(payload) ->
-        payload =
-          payload
-          |> put_if_declared_blank(:author_user_id, author_user_id)
-          |> put_if_declared_blank(:author_name, author_name)
-          |> put_if_declared_blank(:occurred_at, occurred_at)
-
-        %{event | payload: payload}
-
-      event ->
-        event
+      %{__struct__: _, metadata: _} = event -> %{event | metadata: metadata}
+      event -> event
     end)
   end
 
-  @doc """
-  The author of an actor: `{user_id, display_name}`.
+  defp tenant_id(%TenantContext{id: id}), do: id
+  defp tenant_id(_), do: nil
 
-  `user_id` is set only for `"user"` actors. The name is the first and last
-  name, falling back to the username (then the email) when both are blank.
-  """
-  @spec author(map() | nil) :: {term() | nil, String.t() | nil}
-  def author(%{} = actor) do
-    user_id = if Map.get(actor, :type) in ["user", :user], do: Map.get(actor, :id)
-    {user_id, display_name(actor)}
+  defp actor_data(nil), do: %{type: "anonymous"}
+  defp actor_data(%SystemActor{}), do: %{type: "system"}
+
+  defp actor_data(%{} = actor) do
+    %{
+      type: actor_type(Map.get(actor, :type)),
+      id: Map.get(actor, :id),
+      name: present(Map.get(actor, :name)) || display_name(actor)
+    }
   end
 
-  def author(_), do: {nil, nil}
+  defp actor_type(nil), do: "unknown"
+  defp actor_type(type), do: to_string(type)
 
-  defp display_name(actor) do
+  @doc """
+  An actor's display name: the first and last name, falling back to the
+  username (then the email) when both are blank.
+  """
+  @spec display_name(map()) :: String.t() | nil
+  def display_name(actor) do
     full_name =
       [:first_name, :last_name]
       |> Enum.map(&present(Map.get(actor, &1)))
@@ -86,11 +91,11 @@ defmodule Dobro.App.Command.EventEnrichment do
 
   defp present(_), do: nil
 
-  # Plain-map payloads have no declared fields, so only structs are stamped.
-  defp put_if_declared_blank(%{__struct__: _} = payload, field, value),
-    do: put_if_blank(payload, field, value)
-
-  defp put_if_declared_blank(payload, _field, _value), do: payload
+  @doc "Fills blank aggregate identity fields on event payloads from the saved aggregate."
+  @spec enrich([term()], term(), UnitOfWork.t(), TenantContext.t() | nil) :: [term()]
+  def enrich(events, _message_identity, unit_of_work, _tenant \\ nil) do
+    Enum.map(events, &enrich_event_payload(&1, unit_of_work))
+  end
 
   @doc """
   Merges an identity map onto an aggregate struct (immutable identity fields).
@@ -135,19 +140,6 @@ defmodule Dobro.App.Command.EventEnrichment do
   defp plain(%{__struct__: _} = value), do: Map.from_struct(value)
   defp plain(value), do: value
 
-  defp enrich_event(%{} = event, message_identity, unit_of_work, tenant) do
-    %{
-      event
-      | message_identity:
-          MessageIdentity.corresponding_to(
-            event.message_identity,
-            message_identity
-          )
-    }
-    |> enrich_event_payload(unit_of_work)
-    |> enrich_event_tenant(tenant)
-  end
-
   defp enrich_event_payload(%{payload: payload} = event, %{aggregate: aggregate})
        when is_map(payload) and not is_nil(aggregate) do
     payload =
@@ -160,28 +152,15 @@ defmodule Dobro.App.Command.EventEnrichment do
 
   defp enrich_event_payload(event, _), do: event
 
-  defp enrich_event_tenant(%{payload: payload} = event, %TenantContext{id: tenant_id})
-       when is_map(payload) and not is_nil(tenant_id) do
-    %{event | payload: put_if_blank(payload, :tenant_id, tenant_id)}
-  end
-
-  defp enrich_event_tenant(event, _), do: event
-
+  # Only a blank field the payload already has is filled: a plain map gets
+  # nothing it did not carry.
   defp put_if_blank(payload, _field, nil), do: payload
 
-  defp put_if_blank(%{__struct__: _} = payload, field, value) do
+  defp put_if_blank(payload, field, value) when is_map(payload) do
     if Map.has_key?(payload, field) and is_nil(Map.get(payload, field)) do
       Map.put(payload, field, value)
     else
       payload
-    end
-  end
-
-  defp put_if_blank(payload, field, value) when is_map(payload) do
-    case Map.fetch(payload, field) do
-      :error -> Map.put(payload, field, value)
-      {:ok, nil} -> Map.put(payload, field, value)
-      {:ok, _} -> payload
     end
   end
 

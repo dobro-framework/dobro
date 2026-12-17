@@ -18,23 +18,40 @@ defmodule Dobro.App.EventStore do
   Builds a stream name for an aggregate instance.
 
   Normalizes the tenant first so id-only and identifier-only access paths share
-  one stream partition.
+  one stream partition. A scalar identity names the aggregate's single
+  identity field, so `5` and `%{id: 5}` are one stream.
   """
   @spec stream_id(module(), term(), term()) :: String.t()
   def stream_id(aggregate_module, tenant, identity) do
     [
       aggregate_module.__stream_name__(),
       tenant_partition(tenant),
-      identity_identifier(identity)
+      identity_identifier(aggregate_module, identity)
     ]
     |> Enum.join("/")
   end
 
   @doc """
+  The stream of a loaded or saved aggregate: its identity fields
+  (`__identity_fields__/0`) read from the struct, under the tenant's partition.
+
+  Both persistence strategies name the stream this way, so an aggregate that
+  moves from `:stateful` with `event_store: true` to `:event_sourced` replays
+  the history it kept.
+  """
+  @spec aggregate_stream_id(struct(), term()) :: String.t()
+  def aggregate_stream_id(%module{} = aggregate, tenant) do
+    identity = Map.new(identity_fields(module), &{&1, Map.get(aggregate, &1)})
+    stream_id(module, tenant, identity)
+  end
+
+  @doc """
   Appends enriched domain events to a stream inside the current transaction.
 
-  Uses each event's `version` as `event_number`. Conflicts on the unique
-  `(stream_name, event_number)` index return `{:error, :concurrent_modification}`.
+  Each row holds one event's parts (`event_id`, `event_type`, `payload`,
+  `metadata`) with its `version` as `event_number`, and the tenant and time
+  promoted from the metadata. Conflicts on the unique `(stream_name,
+  event_number)` index return `{:error, :concurrent_modification}`.
   """
   @spec append(String.t(), [struct()]) :: :ok | {:error, term()}
   def append(stream_name, events) when is_list(events) do
@@ -43,15 +60,17 @@ defmodule Dobro.App.EventStore do
     rows =
       Enum.map(events, fn event ->
         encoded = DomainEventCodec.encode(event)
-        event_number = Map.fetch!(event, :version)
+        metadata = encoded["metadata"] || %{}
 
         %{
+          event_id: Map.fetch!(encoded, "id"),
           stream_name: stream_name,
-          event_number: event_number,
+          event_number: Map.fetch!(event, :version),
           event_type: encoded["event_type"],
-          event_payload: encoded,
-          message_identity: encoded["message_identity"],
-          version: encoded["version"],
+          payload: encoded["payload"],
+          metadata: encoded["metadata"],
+          tenant_id: Map.get(metadata, :tenant_id),
+          occurred_at: Map.get(metadata, :occurred_at),
           inserted_at: now
         }
       end)
@@ -123,8 +142,15 @@ defmodule Dobro.App.EventStore do
     end
   end
 
-  defp decode_record(%DomainEventRecordSchema{event_payload: payload}) do
-    DomainEventCodec.decode(payload)
+  # The row's parts, reassembled into what the codec wrote.
+  defp decode_record(%DomainEventRecordSchema{} = record) do
+    DomainEventCodec.decode(%{
+      "event_type" => record.event_type,
+      "id" => record.event_id,
+      "version" => record.event_number,
+      "metadata" => record.metadata,
+      "payload" => record.payload
+    })
   end
 
   defp tenant_partition(%Dobro.App.Auth.GlobalContext{}), do: "global"
@@ -140,7 +166,21 @@ defmodule Dobro.App.EventStore do
           "a stream needs a tenant or %GlobalContext{}, got: #{inspect(tenant)}"
   end
 
-  defp identity_identifier(nil), do: "none"
+  defp identity_identifier(_aggregate_module, nil), do: "none"
 
-  defp identity_identifier(identity), do: Dobro.Domain.Identity.key(identity)
+  defp identity_identifier(_aggregate_module, identity) when is_map(identity),
+    do: Dobro.Domain.Identity.key(identity)
+
+  defp identity_identifier(aggregate_module, scalar) do
+    case identity_fields(aggregate_module) do
+      [field] -> Dobro.Domain.Identity.key(%{field => scalar})
+      _ -> Dobro.Domain.Identity.key(scalar)
+    end
+  end
+
+  defp identity_fields(aggregate_module) do
+    if function_exported?(aggregate_module, :__identity_fields__, 0),
+      do: aggregate_module.__identity_fields__(),
+      else: [:id]
+  end
 end

@@ -99,7 +99,7 @@ defmodule Dobro.Runtime.DeliveryTest do
 
     assert metadata == %{
              log: :integration,
-             handler: "Elixir.Dobro.Runtime.DeliveryTest.WithWork",
+             handler: "Dobro.Runtime.DeliveryTest.WithWork",
              event_id: "e1"
            }
   end

@@ -13,7 +13,7 @@ defmodule Dobro.Runtime.Transport.PostgresTest do
     use Dobro.App.EventHandler, stream_name: "Test.Thing_events"
 
     def handle(%Dobro.Runtime.TestFixtures.Happened{} = event) do
-      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.message_identity.id)
+      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.id)
     end
   end
 
@@ -21,7 +21,7 @@ defmodule Dobro.Runtime.Transport.PostgresTest do
     use Dobro.App.EventHandler, stream_name: "Test.Thing_events", start: :retained
 
     def handle(%Dobro.Runtime.TestFixtures.Happened{} = event) do
-      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.message_identity.id)
+      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.id)
     end
   end
 
@@ -31,7 +31,7 @@ defmodule Dobro.Runtime.Transport.PostgresTest do
     def handle(%Dobro.Runtime.TestFixtures.Happened{payload: %{fail: true}}), do: {:error, :nope}
 
     def handle(%Dobro.Runtime.TestFixtures.Happened{} = event) do
-      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.message_identity.id)
+      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.id)
     end
   end
 
@@ -41,7 +41,7 @@ defmodule Dobro.Runtime.Transport.PostgresTest do
     def handle(%Dobro.Runtime.TestFixtures.Happened{payload: %{fail: true}}), do: raise("boom")
 
     def handle(%Dobro.Runtime.TestFixtures.Happened{} = event) do
-      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.message_identity.id)
+      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.id)
     end
   end
 
@@ -162,7 +162,7 @@ defmodule Dobro.Runtime.Transport.PostgresTest do
             event = Happened.new(%{n: :late})
 
             Outbox.stage(:domain, [event], %{stream_name: @stream})
-            send(parent, {:staged, event.message_identity.id})
+            send(parent, {:staged, event.id})
 
             receive do
               :commit -> :ok
@@ -304,24 +304,18 @@ defmodule Dobro.Runtime.Transport.PostgresTest do
 
   defp cursor_position(handler, log, key) do
     TestRepo.get_by!(IntegrationSubscriptionSchema,
-      handler_module: to_string(handler),
+      handler_module: inspect(handler),
       log: Atom.to_string(log),
       pattern: key
     ).last_position
   end
 
   defp old_row(stream, id) do
-    event = %{
-      Happened.new()
-      | message_identity: Dobro.Domain.Messages.MessageIdentity.new!(%{id: id})
-    }
-
-    encoded = Dobro.App.DomainEventCodec.encode(event)
+    event = %{Happened.new() | id: id}
 
     %{
       stream_name: stream,
-      event_payload: encoded,
-      message_identity: encoded["message_identity"],
+      event_payload: Dobro.App.DomainEventCodec.encode(event),
       xid: 0,
       inserted_at: NaiveDateTime.utc_now()
     }

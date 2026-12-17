@@ -24,9 +24,9 @@ defmodule Dobro.Runtime.Subscription do
           ack: :with_work | :after_success
         }
 
-  @doc "The handler as stored in cursor, inbox and dead-letter rows."
+  @doc "The handler as stored in cursor, inbox and dead-letter rows: its module name, as `inspect/1` spells it."
   @spec handler_name(t()) :: String.t()
-  def handler_name(%__MODULE__{handler: handler}), do: to_string(handler)
+  def handler_name(%__MODULE__{handler: handler}), do: inspect(handler)
 
   @doc "The log as stored in cursor, inbox and dead-letter rows."
   @spec log_name(t() | log()) :: String.t()

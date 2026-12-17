@@ -5,38 +5,72 @@ defmodule Dobro.App.DomainEventCodec do
   Encode deep-flattens nested structs via `Dobro.App.DataTransfer.DTO` so
   payloads are always JSON-safe maps.
 
+  `event_type` is the event's stored name (`Dobro.Domain.Names`): what
+  `defevent` declared, or the module's name for an ad-hoc event struct, which
+  decode finds through the names index or, failing that, spells into the
+  module.
+
   Decode rehydrates nested value objects when the event module defines a
   payload schema (`defevent` / `payload do`); otherwise atomizes keys into a
   plain map (legacy / ad-hoc event structs).
   """
 
   alias Dobro.App.DataTransfer.DTO
-  alias Dobro.Domain.Messages.MessageIdentity
+  alias Dobro.Domain.Messages.Actor
+  alias Dobro.Domain.Messages.EventMetadata
+  alias Dobro.Domain.Names
   alias Dobro.Pipeline
   alias Dobro.State
 
-  @doc "Encodes a domain event struct to a JSON-friendly map."
+  @doc """
+  Encodes a domain event struct to a JSON-friendly map: `event_type`, `id`,
+  `version`, `metadata` and `payload`.
+  """
   @spec encode(struct()) :: map()
-  def encode(%{__struct__: _} = event) do
+  def encode(%{__struct__: module} = event) do
     %{
-      "event_type" => event.__struct__ |> Atom.to_string(),
-      "payload" => DTO.to_dto(Map.get(event, :payload)),
-      "message_identity" => DTO.to_dto(Map.get(event, :message_identity)),
-      "version" => Map.get(event, :version)
+      "event_type" => event_type(module),
+      "id" => Map.get(event, :id),
+      "version" => Map.get(event, :version),
+      "metadata" => DTO.to_dto(Map.get(event, :metadata)),
+      "payload" => DTO.to_dto(Map.get(event, :payload))
     }
   end
 
-  @doc "Decodes a stored event map back to a domain event struct."
+  @doc """
+  Decodes a stored event map back to a domain event struct.
+
+  A row written without `metadata` decodes with it nil.
+  """
   @spec decode(map()) :: struct()
   def decode(%{"event_type" => event_type} = data) do
-    module = event_type |> String.split(".") |> Module.safe_concat()
-    Code.ensure_loaded!(module)
+    module = event_module(event_type)
 
     struct(module, %{
-      payload: decode_payload(module, data["payload"]),
-      message_identity: decode_message_identity(data["message_identity"]),
-      version: data["version"]
+      id: data["id"],
+      version: data["version"],
+      metadata: decode_metadata(data["metadata"]),
+      payload: decode_payload(module, data["payload"])
     })
+  end
+
+  defp event_type(module) do
+    if function_exported?(module, :__event_name__, 0),
+      do: module.__event_name__(),
+      else: inspect(module)
+  end
+
+  defp event_module(event_type) do
+    case Names.event_module(event_type) do
+      {:ok, module} ->
+        module
+
+      :error ->
+        # An ad-hoc event struct, stored under its module's name.
+        module = event_type |> String.split(".") |> Module.safe_concat()
+        Code.ensure_loaded!(module)
+        module
+    end
   end
 
   defp decode_payload(event_module, raw) do
@@ -78,13 +112,14 @@ defmodule Dobro.App.DomainEventCodec do
     end
   end
 
-  defp decode_message_identity(nil), do: nil
+  defp decode_metadata(nil), do: nil
 
-  defp decode_message_identity(data) when is_map(data) do
-    # Contract.normalize_input atomizes known fields safely (cold VMs may not
-    # have :correlation_id etc. in the atom table until MessageIdentity loads).
-    Code.ensure_loaded!(MessageIdentity)
-    MessageIdentity.new!(data)
+  defp decode_metadata(data) when is_map(data) do
+    # Input normalisation atomizes known fields safely (a cold VM may not have
+    # :correlation_id etc. in the atom table until the contracts load).
+    Code.ensure_loaded!(EventMetadata)
+    Code.ensure_loaded!(Actor)
+    EventMetadata.new!(data)
   end
 
   defp atomize_keys(map) when is_map(map) do

@@ -71,6 +71,20 @@ Controls **how** aggregate state and domain events are stored after a successful
 | `:stateful` | `PersistenceStrategy.Stateful` | **Default.** Write snapshot + events through WriteRepo ports. Optimistic concurrency uses the aggregate `version` field (`:concurrent_modification` on conflict). |
 | `:event_sourced` | `PersistenceStrategy.EventSourced` | Append to event store; state derived by replay. Append uses event `version` as `event_number`; unique `(stream_name, event_number)` violations map to `:concurrent_modification`. |
 
+The persistence strategy says where state comes from. A second, orthogonal
+setting, `event_store: true | false` (default `false`), says whether the
+command's events are journaled in the event store. `:event_sourced` implies
+`event_store: true` (declaring `false` with it raises at resolve time). With
+`:stateful` and `event_store: true`, `Stateful.persist/5` saves the row, enriches
+the events from the saved aggregate, and appends them under
+`EventStore.aggregate_stream_id/2` (the aggregate's identity fields under the
+tenant's partition, the same stream `EventSourced` writes and
+`Runtime.Persistence.load` replays), all in one transaction: with `:outbox`
+delivery it nests in Commit's, otherwise it opens its own. A write repo that is
+not transactional is refused with `:event_store_requires_transactional_persist`.
+The resolved strategy carries the setting as the module's opts:
+`{Stateful, [event_store: true]}`.
+
 Persistence strategies do **not** publish events to subscribers.
 
 On multi-node hosts, pair actor execution with Dobro's clustering config (`actor_lock` / `actor_registry`) so each aggregate identity has a single in-memory actor cluster-wide. See [`dobro_runtime` Clustering / multi-node](../../dobro_runtime/README.md#clustering--multi-node).
@@ -78,6 +92,8 @@ On multi-node hosts, pair actor execution with Dobro's clustering config (`actor
 Shared write logic (enrich events, resolve insert/update/delete, call WriteRepo) lives in a helper module — not a strategy itself:
 
 - `PersistenceStrategy.Write` → `Dobro.Infra.Data.WriteRepo.Persist` + `Dobro.App.Command.EventEnrichment`
+
+Before either strategy runs, `Commit` stamps every event's `metadata` (`Dobro.Domain.Messages.EventMetadata`): correlation and causation from the command's message identity, the tenant context's id (nil under a global context), the actor as plain `{type, id, name}` data, and `occurred_at`. A payload is never stamped: a payload field is domain state.
 
 ### 3. Event delivery strategy
 
@@ -99,7 +115,7 @@ Delivery is independent of execution: `:inline` + `:outbox` and `:actor` + `:non
 
 ## Strategy resolution
 
-Resolution order (most specific wins):
+Execution and event delivery resolve in this order (most specific wins):
 
 ```
 1. handle/3 options            (per command)
@@ -108,11 +124,26 @@ Resolution order (most specific wins):
 4. hardcoded defaults
 ```
 
+Persistence (`persistence_strategy` and `event_store`) is the aggregate's:
+
+```
+1. the aggregate's declaration (use Dobro.Domain.Aggregate, persistence_strategy: …, event_store: …)
+2. config :dobro_cqrs          (application)
+3. hardcoded defaults
+```
+
+A handler or handle that names either persistence key is refused
+(`ArgumentError`). An aggregate instance is loaded once, by its actor, from
+wherever its declaration says, and every command on it must persist the same
+way, so the stream belongs to the aggregate and one declaration per aggregate
+is what guarantees a complete history, whichever handler runs the command.
+
 ### Hardcoded defaults
 
 ```elixir
 execution_strategy: :actor_when_identified
 persistence_strategy: :stateful
+event_store: false
 event_delivery_strategy: :none
 ```
 
@@ -149,14 +180,22 @@ handle CreateCategory, :create,
   event_delivery_strategy: :none
 ```
 
+### Per-aggregate declaration
+
+```elixir
+defmodule Fm.FuneralPlanning.Domain.Case do
+  use Dobro.Domain.Aggregate, persistence_strategy: :stateful, event_store: true
+end
+```
+
 ### Resolver API
 
 ```elixir
-Dobro.App.Command.Strategy.resolve(pipeline, handler_opts, handle_opts)
-#=> %{
-#     execution: ExecutionStrategy.ActorWhenIdentified,
-#     persistence: PersistenceStrategy.Stateful,
-#     event_delivery: EventDeliveryStrategy.PubSub
+Dobro.App.Command.Strategy.resolve(handler_module, handle_opts, aggregate_module)
+#=> %Strategy{
+#     execution: {ExecutionStrategy.ActorWhenIdentified, []},
+#     persistence: {PersistenceStrategy.Stateful, [event_store: true]},
+#     event_delivery: {EventDeliveryStrategy.Outbox, []}
 #   }
 ```
 
@@ -223,9 +262,11 @@ Boundaries are derived from two signals:
 | \* | no | No Commit-level transaction (avoids holding a pool connection across HTTP) |
 
 ```elixir
-@spec run(Strategy.t(), unit_of_work, events, tenant, message_identity, aggregate) ::
+@spec run(Strategy.t(), unit_of_work, events, tenant, message_identity, aggregate, opts) ::
         {:ok, unit_of_work, events} | {:error, term()}
 ```
+
+`opts` carries `:actor` and `:occurred_at` for the events' metadata.
 
 Remote WriteRepos must declare `transactional?/0` as `false` (or `use WriteRepo, transactional: false`).
 
@@ -244,7 +285,7 @@ Responsible for getting from validated input to `{aggregate, events}` on pipelin
 ### PersistenceStrategy
 
 ```elixir
-@callback persist(unit_of_work, events, tenant, message_identity) ::
+@callback persist(unit_of_work, events, tenant, message_identity, opts) ::
             {:ok, unit_of_work, events} | {:error, term()}
 ```
 
@@ -287,7 +328,7 @@ High. The stack already has:
 
 ```elixir
 # domain_event_outbox table
-# id, stream_name, event_payload, message_identity, inserted_at, claimed_at, processed_at
+# id, stream_name, event_payload (the whole encoded event), partition_key, xid, inserted_at
 EventDeliveryStrategy.Outbox.stage(events, %{aggregate: aggregate, tenant: tenant})
 # → Dobro.Infra.Data.Outbox.insert/2
 ```
@@ -400,9 +441,11 @@ dobro_runtime/
 |-----|------|---------|
 | `:execution_strategy` | atom or `{module, opts}` | `:actor_when_identified` |
 | `:persistence_strategy` | atom or `{module, opts}` | `:stateful` |
+| `:event_store` | boolean | `false` |
 | `:event_delivery_strategy` | atom or `{module, opts}` | `:none` |
 
-Handler and handle options use the same keys.
+Handler and handle options use the same keys; an aggregate declares
+`persistence_strategy:` and `event_store:` on `use Dobro.Domain.Aggregate`.
 
 ### Removed modules (Phase 5 complete)
 
@@ -419,7 +462,7 @@ The following were removed in Phase 5. Use the replacements below:
 | `Dobro.App.CommandPersistence.Sync` | `PersistenceStrategy.Stateful` + `EventDeliveryStrategy.None` |
 | `Dobro.Runtime.CommandPersistence` | `PersistenceStrategy.Stateful` + `EventDeliveryStrategy.PubSub` |
 | `Dobro.Cqrs.Config` `command_executor/0` | `Dobro.Cqrs.Config.execution_strategy/0` (etc.) |
-| `Dobro.App.CommandPersistence.Write` | `WriteRepo.Persist` + `EventEnrichment` |
+| `Dobro.App.CommandPersistence.Write` | `WriteRepo.Persist` + `EventEnrichment` (metadata set by `Commit`) |
 
 ---
 
@@ -433,6 +476,7 @@ The following were removed in Phase 5. Use the replacements below:
 | `:actor` | `:stateful` | `:pubsub` | All commands identified; max consistency |
 | `:inline` | `:stateful` | `:outbox` | Reliable delivery without actors |
 | `:actor_when_identified` | `:stateful` | `:outbox` | Production with guaranteed delivery |
+| `:actor_when_identified` | `:stateful` + `event_store: true` | `:outbox` | Stateful aggregates that keep their history (FM funeral planning) |
 | *any* | `:event_sourced` | `:pubsub` / `:outbox` | Event-sourced aggregates with PubSub or outbox delivery |
 
 ---
@@ -476,7 +520,7 @@ All phases below are implemented.
 
 ## Resolved decisions
 
-1. **Per-aggregate persistence override** — Deferred until Phase 4; implemented on `Dobro.Domain.Aggregate` via `persistence_strategy:` option.
+1. **Per-aggregate persistence** — Declared on `Dobro.Domain.Aggregate` via `persistence_strategy:` and `event_store:`, and only there; the aggregate's actor loads it that way (`Dobro.Runtime.Persistence`).
 
 2. **Outbox relay ownership** — Supervised `Dobro.Runtime.OutboxRelay` in `dobro_runtime` (no hard Oban dependency).
 

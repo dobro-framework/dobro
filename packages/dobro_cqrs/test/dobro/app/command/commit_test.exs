@@ -12,12 +12,10 @@ defmodule Dobro.App.Command.CommitTest do
   end
 
   defmodule Created do
-    defstruct [:payload, :message_identity]
+    defstruct [:id, :version, :metadata, :payload]
   end
 
-  defmodule AuthoredPayload do
-    defstruct [:id, :author_user_id, :author_name, :occurred_at]
-  end
+  @command_identity MessageIdentity.new!(%{id: "command-id", correlation_id: "corr-1"})
 
   # Records the events it was asked to persist.
   defmodule RecordingPersist do
@@ -106,7 +104,7 @@ defmodule Dobro.App.Command.CommitTest do
     }
 
     assert {:ok, ^uow, ^events} =
-             Commit.run(strategies, uow, events, nil, %{}, uow.aggregate)
+             Commit.run(strategies, uow, events, nil, @command_identity, uow.aggregate)
 
     refute FakeRepo.in_transaction?()
   end
@@ -121,7 +119,7 @@ defmodule Dobro.App.Command.CommitTest do
     }
 
     assert {:ok, ^uow, ^events} =
-             Commit.run(strategies, uow, events, nil, %{}, uow.aggregate)
+             Commit.run(strategies, uow, events, nil, @command_identity, uow.aggregate)
 
     refute FakeRepo.in_transaction?()
   end
@@ -142,7 +140,7 @@ defmodule Dobro.App.Command.CommitTest do
     }
 
     assert {:ok, ^uow, ^events} =
-             Commit.run(strategies, uow, events, :tenant, %{}, uow.aggregate)
+             Commit.run(strategies, uow, events, :tenant, @command_identity, uow.aggregate)
 
     assert_received {:after_persist, ^uow, :tenant, false}
   end
@@ -155,16 +153,13 @@ defmodule Dobro.App.Command.CommitTest do
     }
 
     assert {:error, :link_failed} =
-             Commit.run(strategies, uow, events, nil, %{}, uow.aggregate)
+             Commit.run(strategies, uow, events, nil, @command_identity, uow.aggregate)
   end
 
   test "commit enriches created event ids after stateful-style insert", %{uow: uow} do
     message_identity = MessageIdentity.new!(%{id: "command-id"})
 
-    event = %Created{
-      payload: %{id: nil, name: "Acme"},
-      message_identity: MessageIdentity.new!(%{id: "event-id"})
-    }
+    event = %Created{id: "event-id", payload: %{id: nil, name: "Acme"}}
 
     strategies = %Strategy{
       persistence: {AssigningPersist, []},
@@ -185,26 +180,28 @@ defmodule Dobro.App.Command.CommitTest do
     assert enriched_event.payload.id == 42
   end
 
-  test "commit stamps the actor onto events before they are persisted", %{uow: uow} do
-    event = %Created{
-      payload: %AuthoredPayload{id: 1},
-      message_identity: MessageIdentity.new!(%{id: "event-id"})
-    }
+  test "commit sets every event's metadata before it is persisted", %{uow: uow} do
+    event = %Created{id: "event-id", payload: %{id: 1}}
 
     strategies = %Strategy{
       persistence: {RecordingPersist, []},
       event_delivery: {NoStage, []}
     }
 
-    assert {:ok, _uow, [%Created{payload: payload}]} =
-             Commit.run(strategies, uow, [event], nil, %{}, uow.aggregate,
+    assert {:ok, _uow, [%Created{metadata: metadata, payload: %{id: 1}}]} =
+             Commit.run(strategies, uow, [event], nil, @command_identity, uow.aggregate,
                actor: %{type: "user", id: 5, first_name: "Ada"}
              )
 
-    assert %AuthoredPayload{author_user_id: 5, author_name: "Ada", occurred_at: %DateTime{}} =
-             payload
+    assert %Dobro.Domain.Messages.EventMetadata{
+             correlation_id: "corr-1",
+             causation_id: "command-id",
+             tenant_id: nil,
+             actor: %{type: "user", id: 5, name: "Ada"},
+             occurred_at: %DateTime{}
+           } = metadata
 
-    assert_received {:persisted, [%Created{payload: %{author_user_id: 5}}]}
+    assert_received {:persisted, [%Created{metadata: ^metadata}]}
   end
 
   test "commit_opts reads the actor from the pipeline's execution context" do
@@ -222,10 +219,7 @@ defmodule Dobro.App.Command.CommitTest do
     test_pid = self()
     message_identity = MessageIdentity.new!(%{id: "command-id-2"})
 
-    event = %Created{
-      payload: %{id: nil, name: "Linked"},
-      message_identity: MessageIdentity.new!(%{id: "event-id-2"})
-    }
+    event = %Created{id: "event-id-2", payload: %{id: nil, name: "Linked"}}
 
     strategies = %Strategy{
       persistence: {AssigningPersist, []},

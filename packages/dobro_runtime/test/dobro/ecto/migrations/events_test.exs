@@ -10,11 +10,11 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
     use Ecto.Migration
 
     def up do
-      %{direction: direction, prefix: prefix, version: version} = :persistent_term.get(__MODULE__)
+      %{direction: direction, opts: opts} = :persistent_term.get(__MODULE__)
 
       case direction do
-        :up -> Events.up(prefix: prefix, version: version)
-        :down -> Events.down(prefix: prefix, version: version)
+        :up -> Events.up(opts)
+        :down -> Events.down(opts)
       end
     end
   end
@@ -24,28 +24,158 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
 
     on_exit(fn ->
       Ecto.Adapters.SQL.Sandbox.unboxed_run(TestRepo, fn ->
-        for prefix <- ~w(mig_a mig_b mig_c mig_d mig_e) do
+        for prefix <- ~w(mig_a mig_b mig_c mig_d mig_e mig_r) do
           TestRepo.query!("DROP SCHEMA IF EXISTS #{prefix} CASCADE")
         end
       end)
     end)
   end
 
-  test "version 2 from empty matches version 1 then version 2" do
-    migrate(:up, "mig_a", 2)
+  test "version 4 from empty matches each version in turn" do
+    migrate(:up, "mig_a", 4)
     migrate(:up, "mig_b", 1)
     migrate(:up, "mig_b", 2)
+    migrate(:up, "mig_b", 3)
+    migrate(:up, "mig_b", 4)
 
     assert shape("mig_a") == shape("mig_b")
-    assert version("mig_a") == 2
+    assert version("mig_a") == 4
   end
 
   test "running up again changes nothing" do
-    migrate(:up, "mig_a", 2)
+    migrate(:up, "mig_a", 4)
     before = shape("mig_a")
-    migrate(:up, "mig_a", 2)
+    migrate(:up, "mig_a", 4)
 
     assert shape("mig_a") == before
+  end
+
+  test "version 3 drops the domain outbox's message_identity column and keeps its rows" do
+    migrate(:up, "mig_a", 2)
+
+    TestRepo.query!("""
+    INSERT INTO mig_a.domain_event_outbox (stream_name, event_payload, message_identity, inserted_at)
+    VALUES ('S', '{"id": "e-1"}', '{"id": "e-1"}', now())
+    """)
+
+    migrate(:up, "mig_a", 3)
+
+    assert %{rows: [["S", %{"id" => "e-1"}]]} =
+             TestRepo.query!("SELECT stream_name, event_payload FROM mig_a.domain_event_outbox")
+
+    columns = Enum.map(shape("mig_a").columns, fn [table, column | _] -> {table, column} end)
+    refute {"domain_event_outbox", "message_identity"} in columns
+  end
+
+  test "version 4 respells stored module names without Elixir., and down puts it back" do
+    migrate(:up, "mig_a", 3)
+
+    TestRepo.query!("""
+    INSERT INTO mig_a.integration_subscriptions
+      (handler_module, log, pattern, last_xid, last_position, failure_count, inserted_at, updated_at)
+    VALUES ('Elixir.My.Handler', 'domain', 'Elixir.My.Thing_events', 0, 1, 0, now(), now()),
+           ('Elixir.My.Listener', 'integration', 'my.#', 0, 1, 0, now(), now())
+    """)
+
+    TestRepo.query!("""
+    INSERT INTO mig_a.event_inbox (handler_module, log, event_id, inserted_at)
+    VALUES ('Elixir.My.Handler', 'domain', 'e-1', now())
+    """)
+
+    TestRepo.query!("""
+    INSERT INTO mig_a.integration_dead_letters (handler_module, pattern, log, event_id, payload, inserted_at)
+    VALUES ('Elixir.My.Handler', 'Elixir.My.Thing_events', 'domain', 'e-1',
+            '{"id": "e-1", "event_type": "Elixir.My.Events.Happened"}', now()),
+           ('Elixir.My.Listener', 'my.#', 'integration', 'i-1', '{"id": "i-1", "name": "happened"}', now())
+    """)
+
+    TestRepo.query!("""
+    INSERT INTO mig_a.domain_event_outbox (stream_name, event_payload, inserted_at)
+    VALUES ('Elixir.My.Thing_events/global/id:1', '{"id": "e-1", "event_type": "Elixir.My.Events.Happened"}', now())
+    """)
+
+    migrate(:up, "mig_a", 4)
+
+    assert names("mig_a") == %{
+             subscriptions: [["My.Handler", "My.Thing_events"], ["My.Listener", "my.#"]],
+             inbox: [["My.Handler"]],
+             dead_letters: [
+               ["My.Handler", "My.Thing_events", "My.Events.Happened"],
+               ["My.Listener", "my.#", nil]
+             ],
+             outbox: [["My.Thing_events/global/id:1", "My.Events.Happened"]]
+           }
+
+    migrate(:down, "mig_a", 3)
+
+    assert names("mig_a") == %{
+             subscriptions: [
+               ["Elixir.My.Handler", "Elixir.My.Thing_events"],
+               ["Elixir.My.Listener", "my.#"]
+             ],
+             inbox: [["Elixir.My.Handler"]],
+             dead_letters: [
+               ["Elixir.My.Handler", "Elixir.My.Thing_events", "Elixir.My.Events.Happened"],
+               ["Elixir.My.Listener", "my.#", nil]
+             ],
+             outbox: [["Elixir.My.Thing_events/global/id:1", "Elixir.My.Events.Happened"]]
+           }
+  end
+
+  test "version 5 respells declared names over module-derived ones, and down puts them back" do
+    migrate(:up, "mig_r", 4)
+
+    TestRepo.query!("""
+    INSERT INTO mig_r.integration_subscriptions
+      (handler_module, log, pattern, last_xid, last_position, failure_count, inserted_at, updated_at)
+    VALUES ('My.Handler', 'domain', 'My.Thing_events', 0, 1, 0, now(), now()),
+           ('My.Handler', 'domain', 'My.Other_events', 0, 1, 0, now(), now()),
+           ('My.Listener', 'integration', 'my.#', 0, 1, 0, now(), now())
+    """)
+
+    TestRepo.query!("""
+    INSERT INTO mig_r.integration_dead_letters (handler_module, pattern, log, event_id, payload, inserted_at)
+    VALUES ('My.Handler', 'My.Thing_events', 'domain', 'e-1',
+            '{"id": "e-1", "event_type": "My.Events.Happened"}', now())
+    """)
+
+    TestRepo.query!("""
+    INSERT INTO mig_r.domain_event_outbox (stream_name, event_payload, inserted_at)
+    VALUES ('My.Thing_events/global/id:1', '{"id": "e-1", "event_type": "My.Events.Happened"}', now()),
+           ('My.Thing_events_more/global/id:1', '{"id": "e-2", "event_type": "My.Events.Happened.Twice"}', now())
+    """)
+
+    renames = %{
+      streams: %{"My.Thing_events" => "my.thing"},
+      events: %{"My.Events.Happened" => "my.happened"}
+    }
+
+    migrate(:up, "mig_r", 5, renames: renames)
+
+    assert names("mig_r") == %{
+             subscriptions: [
+               ["My.Handler", "My.Other_events"],
+               ["My.Handler", "my.thing"],
+               ["My.Listener", "my.#"]
+             ],
+             inbox: [],
+             dead_letters: [["My.Handler", "my.thing", "my.happened"]],
+             outbox: [
+               ["my.thing/global/id:1", "my.happened"],
+               ["My.Thing_events_more/global/id:1", "My.Events.Happened.Twice"]
+             ]
+           }
+
+    migrate(:down, "mig_r", 4, renames: renames)
+
+    assert names("mig_r").outbox == [
+             ["My.Thing_events/global/id:1", "My.Events.Happened"],
+             ["My.Thing_events_more/global/id:1", "My.Events.Happened.Twice"]
+           ]
+
+    assert names("mig_r").dead_letters == [
+             ["My.Handler", "My.Thing_events", "My.Events.Happened"]
+           ]
   end
 
   test "version 1 adopts tables created by hand, and version 2 keeps their data" do
@@ -86,25 +216,58 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
              )
   end
 
-  test "down to version 1 reverts version 2, and down to 0 drops the tables" do
-    migrate(:up, "mig_d", 2)
-    migrate(:down, "mig_d", 1)
-    migrate(:up, "mig_e", 1)
+  test "down reverts each version, and down to 0 drops the tables" do
+    migrate(:up, "mig_d", 4)
+    migrate(:down, "mig_d", 2)
+    migrate(:up, "mig_e", 2)
 
     assert shape("mig_d") == shape("mig_e")
+    assert version("mig_d") == 2
+
+    migrate(:down, "mig_d", 1)
+    migrate(:up, "mig_c", 1)
+
+    assert shape("mig_d") == shape("mig_c")
     assert version("mig_d") == 1
 
     migrate(:down, "mig_d", 0)
     assert shape("mig_d") == %{columns: [], indexes: []}
   end
 
-  defp migrate(direction, prefix, version) do
-    :persistent_term.put(Step, %{direction: direction, prefix: prefix, version: version})
+  defp migrate(direction, prefix, version, opts \\ []) do
+    opts =
+      Keyword.merge(
+        [prefix: prefix, version: version, renames: %{streams: %{}, events: %{}}],
+        opts
+      )
+
+    :persistent_term.put(Step, %{direction: direction, opts: opts})
     number = System.unique_integer([:positive])
 
     # The migrator runs the migration in a task, on the test's shared connection.
     :ok = Ecto.Migrator.up(TestRepo, number, Step, log: false, migration_lock: false)
     TestRepo.query!("DELETE FROM schema_migrations WHERE version = $1", [number])
+  end
+
+  # The module names the event tables hold, in the order the rows were made.
+  defp names(prefix) do
+    rows = fn sql -> TestRepo.query!(String.replace(sql, "P.", "#{prefix}.")).rows end
+
+    %{
+      subscriptions:
+        rows.(
+          "SELECT handler_module, pattern FROM P.integration_subscriptions ORDER BY log, pattern"
+        ),
+      inbox: rows.("SELECT handler_module FROM P.event_inbox"),
+      dead_letters:
+        rows.(
+          "SELECT handler_module, pattern, payload->>'event_type' FROM P.integration_dead_letters ORDER BY id"
+        ),
+      outbox:
+        rows.(
+          "SELECT stream_name, event_payload->>'event_type' FROM P.domain_event_outbox ORDER BY event_payload->>'id'"
+        )
+    }
   end
 
   defp version(prefix) do

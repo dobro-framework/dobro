@@ -6,11 +6,11 @@ defmodule Dobro.Ecto.Migrations.Events do
   A host application adds one migration that calls this module, and a new
   migration whenever Dobro's version goes up:
 
-      defmodule MyApp.Repo.Migrations.DobroEventsV2 do
+      defmodule MyApp.Repo.Migrations.DobroEventsV3 do
         use Ecto.Migration
 
-        def up, do: Dobro.Ecto.Migrations.Events.up(version: 2)
-        def down, do: Dobro.Ecto.Migrations.Events.down(version: 1)
+        def up, do: Dobro.Ecto.Migrations.Events.up(version: 5)
+        def down, do: Dobro.Ecto.Migrations.Events.down(version: 4)
       end
 
   `up(version: n)` brings the tables to version `n`. `down(version: n)` takes
@@ -26,13 +26,27 @@ defmodule Dobro.Ecto.Migrations.Events do
      (repeated copies of an event, from earlier redeliveries, are deleted,
      keeping the first), a text dead-letter event id, the inbox, and indexes
      for pruning. The old relay columns (`claimed_at`, `processed_at`) go.
+  3. The domain outbox's `message_identity` column goes: an event's id and
+     provenance are in the encoded event (`event_payload`), as `id` and
+     `metadata`.
+  4. Module names stored as `inspect/1` spells them, without the `Elixir.`
+     prefix the atom's text carries: stream names, `event_type` in encoded
+     events, handler modules and patterns of cursors, the inbox and dead
+     letters.
+  5. Declared names (`Dobro.Domain.Names`): every stream name and
+     `event_type` an aggregate or event declares replaces the module's name
+     (the rows' name before names were declared) in the outbox, the cursors and the dead letters. The renames come
+     from the modules loaded when the migration runs (`Names.renames/0`), or
+     from `renames:` (`%{streams: %{old => new}, events: %{old => new}}`).
 
   Every statement takes `prefix:` (default `"shared"`).
   """
 
   use Ecto.Migration
 
-  @current_version 2
+  alias Dobro.Domain.Names
+
+  @current_version 5
   @default_prefix "shared"
   @version_table "domain_event_outbox"
 
@@ -47,7 +61,7 @@ defmodule Dobro.Ecto.Migrations.Events do
     current = migrated_version(prefix)
 
     if current < target do
-      Enum.each((current + 1)..target, &change(&1, :up, prefix))
+      Enum.each((current + 1)..target, &change(&1, :up, prefix, opts))
       record_version(target, prefix)
     end
 
@@ -61,7 +75,7 @@ defmodule Dobro.Ecto.Migrations.Events do
     current = migrated_version(prefix)
 
     if current > target do
-      Enum.each(current..(target + 1)//-1, &change(&1, :down, prefix))
+      Enum.each(current..(target + 1)//-1, &change(&1, :down, prefix, opts))
       if target > 0, do: record_version(target, prefix)
     end
 
@@ -288,6 +302,146 @@ defmodule Dobro.Ecto.Migrations.Events do
     alter table(:domain_event_outbox, prefix: prefix) do
       remove :partition_key
     end
+  end
+
+  # Version 3: the event's identity and provenance live in the encoded event.
+
+  defp change(3, :up, prefix) do
+    execute("ALTER TABLE #{prefix}.domain_event_outbox DROP COLUMN IF EXISTS message_identity")
+  end
+
+  defp change(3, :down, prefix) do
+    alter table(:domain_event_outbox, prefix: prefix) do
+      add_if_not_exists :message_identity, :map
+    end
+  end
+
+  # Version 4: module names without the `Elixir.` prefix.
+
+  defp change(4, :up, prefix) do
+    strip = &"regexp_replace(#{&1}, '^Elixir\\.', '')"
+
+    execute("""
+    UPDATE #{prefix}.integration_subscriptions
+       SET handler_module = #{strip.("handler_module")}, pattern = #{strip.("pattern")}
+    """)
+
+    execute("UPDATE #{prefix}.event_inbox SET handler_module = #{strip.("handler_module")}")
+
+    execute("""
+    UPDATE #{prefix}.integration_dead_letters
+       SET handler_module = #{strip.("handler_module")},
+           pattern = #{strip.("pattern")},
+           payload = #{strip_event_type("payload", strip)}
+    """)
+
+    execute("""
+    UPDATE #{prefix}.domain_event_outbox
+       SET stream_name = #{strip.("stream_name")},
+           event_payload = #{strip_event_type("event_payload", strip)}
+    """)
+  end
+
+  defp change(4, :down, prefix) do
+    prepend = &"CASE WHEN (#{&1}) LIKE 'Elixir.%' THEN (#{&1}) ELSE 'Elixir.' || (#{&1}) END"
+
+    execute("""
+    UPDATE #{prefix}.integration_subscriptions
+       SET handler_module = #{prepend.("handler_module")},
+           pattern = CASE WHEN log = 'domain' THEN #{prepend.("pattern")} ELSE pattern END
+    """)
+
+    execute("UPDATE #{prefix}.event_inbox SET handler_module = #{prepend.("handler_module")}")
+
+    execute("""
+    UPDATE #{prefix}.integration_dead_letters
+       SET handler_module = #{prepend.("handler_module")},
+           pattern = CASE WHEN log = 'domain' THEN #{prepend.("pattern")} ELSE pattern END,
+           payload = #{strip_event_type("payload", prepend)}
+    """)
+
+    execute("""
+    UPDATE #{prefix}.domain_event_outbox
+       SET stream_name = #{prepend.("stream_name")},
+           event_payload = #{strip_event_type("event_payload", prepend)}
+    """)
+  end
+
+  # Version 5: declared names replace the modules' names.
+
+  defp change(5, :up, prefix, opts), do: respell(prefix, renames(opts))
+  defp change(5, :down, prefix, opts), do: respell(prefix, invert(renames(opts)))
+  defp change(version, direction, prefix, _opts), do: change(version, direction, prefix)
+
+  defp renames(opts), do: Keyword.get_lazy(opts, :renames, &Names.renames/0)
+
+  defp respell(prefix, %{streams: streams, events: events}) do
+    for {old, new} <- streams do
+      repo().query!(
+        "UPDATE #{prefix}.domain_event_outbox SET stream_name = #{rename_stream("stream_name")}" <>
+          " WHERE #{heads_stream("stream_name")}",
+        [old, new],
+        log: false
+      )
+
+      repo().query!(
+        "UPDATE #{prefix}.integration_subscriptions SET pattern = $2 WHERE log = 'domain' AND pattern = $1",
+        [old, new],
+        log: false
+      )
+
+      repo().query!(
+        "UPDATE #{prefix}.integration_dead_letters SET pattern = $2 WHERE log = 'domain' AND pattern = $1",
+        [old, new],
+        log: false
+      )
+    end
+
+    for {old, new} <- events do
+      repo().query!(
+        "UPDATE #{prefix}.domain_event_outbox SET event_payload = #{rename_event_type("event_payload")}" <>
+          " WHERE event_payload->>'event_type' = $1",
+        [old, new],
+        log: false
+      )
+
+      repo().query!(
+        "UPDATE #{prefix}.integration_dead_letters SET payload = #{rename_event_type("payload")}" <>
+          " WHERE log = 'domain' AND payload->>'event_type' = $1",
+        [old, new],
+        log: false
+      )
+    end
+
+    :ok
+  end
+
+  @doc false
+  # `$1` heads the stream name: it is the name, or the name before a `/`.
+  def heads_stream(column), do: "(#{column} = $1 OR left(#{column}, length($1) + 1) = $1 || '/')"
+
+  @doc false
+  # The stream name with `$1` at its head replaced by `$2`.
+  def rename_stream(column), do: "$2 || substr(#{column}, length($1) + 1)"
+
+  @doc false
+  # The JSON column with its `event_type` set to `$2`.
+  def rename_event_type(column), do: "jsonb_set(#{column}, '{event_type}', to_jsonb($2::text))"
+
+  @doc false
+  def invert(%{streams: streams, events: events}),
+    do: %{
+      streams: Map.new(streams, fn {old, new} -> {new, old} end),
+      events: Map.new(events, fn {old, new} -> {new, old} end)
+    }
+
+  # The JSON column with its `event_type` respelled by `respell`, when it has one.
+  defp strip_event_type(column, respell) do
+    """
+    CASE WHEN #{column} ? 'event_type'
+         THEN jsonb_set(#{column}, '{event_type}', to_jsonb(#{respell.("#{column}->>'event_type'")}))
+         ELSE #{column} END
+    """
   end
 
   # Existing rows get xid 0, so they sort before every new row.

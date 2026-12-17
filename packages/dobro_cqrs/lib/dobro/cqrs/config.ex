@@ -7,7 +7,8 @@ defmodule Dobro.Cqrs.Config do
   | Key | Default | Description |
   |-----|---------|-------------|
   | `:execution_strategy` | `:actor_when_identified` | How aggregate functions run |
-  | `:persistence_strategy` | `:stateful` | How state and events are stored |
+  | `:persistence_strategy` | `:stateful` | Where state comes from: `:stateful` (the row) or `:event_sourced` (replayed events) |
+  | `:event_store` | `false` | Whether a command's events are journaled in the event store; `:event_sourced` implies it |
   | `:event_delivery_strategy` | `:none` | Whether a command stages its domain events: `:outbox` or `:none` |
 
   `:outbox` (with `dobro_runtime`) stages events in the configured domain
@@ -28,6 +29,12 @@ defmodule Dobro.Cqrs.Config do
   """
   @spec persistence_strategy() :: term()
   def persistence_strategy, do: Strategy.lookup(:persistence_strategy, [])
+
+  @doc """
+  Returns whether events are journaled in the event store by default.
+  """
+  @spec event_store() :: boolean()
+  def event_store, do: Strategy.lookup(:event_store, [])
 
   @doc """
   Returns the configured event delivery strategy shorthand or module tuple.

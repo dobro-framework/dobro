@@ -13,8 +13,6 @@ defmodule Dobro.App.Command.GeneratedIdentityTest do
       field :id, :uuid, generate: {Dobro.Domain.Id, :generate}
     end
 
-    load :optional
-
     payload do
       field :name, :string
     end
@@ -54,10 +52,6 @@ defmodule Dobro.App.Command.GeneratedIdentityTest do
   test "a supplied id that is not a UUID is refused" do
     assert {:error, errors} = CreateThing.new(%{id: "12", name: "Ada"})
     assert Enum.any?(errors, &(&1.reason == :invalid))
-  end
-
-  test "the command declares load :optional, so its actor creates when missing" do
-    assert CreateThing.__load_mode__() == :optional
   end
 
   test "an update command never invents an id" do

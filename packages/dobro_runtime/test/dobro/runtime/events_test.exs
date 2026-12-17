@@ -20,7 +20,7 @@ defmodule Dobro.Runtime.EventsTest do
     use Dobro.App.EventHandler, stream_name: "Test.Thing_events"
 
     def handle(%Dobro.Runtime.TestFixtures.Happened{} = event) do
-      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.message_identity.id)
+      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.id)
     end
   end
 
@@ -29,7 +29,7 @@ defmodule Dobro.Runtime.EventsTest do
 
     def handle(%Dobro.Runtime.TestFixtures.Happened{} = event) do
       Process.sleep(20)
-      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.message_identity.id)
+      Dobro.Runtime.EventCase.record_effect(__MODULE__, event.id)
     end
   end
 
@@ -245,7 +245,7 @@ defmodule Dobro.Runtime.EventsTest do
         """
         INSERT INTO shared.integration_subscriptions
           (handler_module, log, pattern, last_xid, last_position, failure_count, inserted_at, updated_at)
-        VALUES ('Elixir.Gone', 'domain', $1, 0, 0, 0, now(), now())
+        VALUES ('Gone', 'domain', $1, 0, 0, 0, now(), now())
         """,
         [@stream]
       )
