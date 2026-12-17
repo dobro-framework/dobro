@@ -36,7 +36,7 @@ defmodule Dobro.Runtime.EventStoreTest do
              [
                id_1,
                1,
-               "Elixir.Dobro.Runtime.TestFixtures.Happened",
+               "Dobro.Runtime.TestFixtures.Happened",
                9,
                at,
                %{"name" => "n1"},

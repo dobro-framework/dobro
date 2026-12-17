@@ -9,8 +9,8 @@ defmodule Dobro.Ecto.Migrations.EventStore do
       defmodule MyApp.Repo.Migrations.AddDobroEventStore do
         use Ecto.Migration
 
-        def up, do: Dobro.Ecto.Migrations.EventStore.up()
-        def down, do: Dobro.Ecto.Migrations.EventStore.down()
+        def up, do: Dobro.Ecto.Migrations.EventStore.up(version: 2)
+        def down, do: Dobro.Ecto.Migrations.EventStore.down(version: 1)
       end
 
   `up(version: n)` brings the table to version `n`. `down(version: n)` takes it
@@ -26,13 +26,15 @@ defmodule Dobro.Ecto.Migrations.EventStore do
      `message_identity` and `version`) is adopted: the new columns are added
      and the old ones dropped. That table was never written to; one holding
      rows fails on the not-null columns, deliberately.
+  2. `stream_name` and `event_type` spelled as `inspect/1` spells a module,
+     without the `Elixir.` prefix the atom's text carries.
 
   Every statement takes `prefix:` (default `"event_store"`).
   """
 
   use Ecto.Migration
 
-  @current_version 1
+  @current_version 2
   @default_prefix "event_store"
   @table "domain_events"
 
@@ -137,5 +139,24 @@ defmodule Dobro.Ecto.Migrations.EventStore do
 
   defp change(1, :down, prefix) do
     drop_if_exists table(:domain_events, prefix: prefix)
+  end
+
+  # Version 2: module names without the `Elixir.` prefix.
+
+  defp change(2, :up, prefix) do
+    execute("""
+    UPDATE #{prefix}.#{@table}
+       SET stream_name = regexp_replace(stream_name, '^Elixir\\.', ''),
+           event_type = regexp_replace(event_type, '^Elixir\\.', '')
+    """)
+  end
+
+  defp change(2, :down, prefix) do
+    prepend = &"CASE WHEN (#{&1}) LIKE 'Elixir.%' THEN (#{&1}) ELSE 'Elixir.' || (#{&1}) END"
+
+    execute("""
+    UPDATE #{prefix}.#{@table}
+       SET stream_name = #{prepend.("stream_name")}, event_type = #{prepend.("event_type")}
+    """)
   end
 end

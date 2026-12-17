@@ -9,8 +9,8 @@ defmodule Dobro.Ecto.Migrations.Events do
       defmodule MyApp.Repo.Migrations.DobroEventsV3 do
         use Ecto.Migration
 
-        def up, do: Dobro.Ecto.Migrations.Events.up(version: 3)
-        def down, do: Dobro.Ecto.Migrations.Events.down(version: 2)
+        def up, do: Dobro.Ecto.Migrations.Events.up(version: 4)
+        def down, do: Dobro.Ecto.Migrations.Events.down(version: 3)
       end
 
   `up(version: n)` brings the tables to version `n`. `down(version: n)` takes
@@ -29,13 +29,17 @@ defmodule Dobro.Ecto.Migrations.Events do
   3. The domain outbox's `message_identity` column goes: an event's id and
      provenance are in the encoded event (`event_payload`), as `id` and
      `metadata`.
+  4. Module names stored as `inspect/1` spells them, without the `Elixir.`
+     prefix the atom's text carries: stream names, `event_type` in encoded
+     events, handler modules and patterns of cursors, the inbox and dead
+     letters.
 
   Every statement takes `prefix:` (default `"shared"`).
   """
 
   use Ecto.Migration
 
-  @current_version 3
+  @current_version 4
   @default_prefix "shared"
   @version_table "domain_event_outbox"
 
@@ -303,6 +307,66 @@ defmodule Dobro.Ecto.Migrations.Events do
     alter table(:domain_event_outbox, prefix: prefix) do
       add_if_not_exists :message_identity, :map
     end
+  end
+
+  # Version 4: module names without the `Elixir.` prefix.
+
+  defp change(4, :up, prefix) do
+    strip = &"regexp_replace(#{&1}, '^Elixir\\.', '')"
+
+    execute("""
+    UPDATE #{prefix}.integration_subscriptions
+       SET handler_module = #{strip.("handler_module")}, pattern = #{strip.("pattern")}
+    """)
+
+    execute("UPDATE #{prefix}.event_inbox SET handler_module = #{strip.("handler_module")}")
+
+    execute("""
+    UPDATE #{prefix}.integration_dead_letters
+       SET handler_module = #{strip.("handler_module")},
+           pattern = #{strip.("pattern")},
+           payload = #{strip_event_type("payload", strip)}
+    """)
+
+    execute("""
+    UPDATE #{prefix}.domain_event_outbox
+       SET stream_name = #{strip.("stream_name")},
+           event_payload = #{strip_event_type("event_payload", strip)}
+    """)
+  end
+
+  defp change(4, :down, prefix) do
+    prepend = &"CASE WHEN (#{&1}) LIKE 'Elixir.%' THEN (#{&1}) ELSE 'Elixir.' || (#{&1}) END"
+
+    execute("""
+    UPDATE #{prefix}.integration_subscriptions
+       SET handler_module = #{prepend.("handler_module")},
+           pattern = CASE WHEN log = 'domain' THEN #{prepend.("pattern")} ELSE pattern END
+    """)
+
+    execute("UPDATE #{prefix}.event_inbox SET handler_module = #{prepend.("handler_module")}")
+
+    execute("""
+    UPDATE #{prefix}.integration_dead_letters
+       SET handler_module = #{prepend.("handler_module")},
+           pattern = CASE WHEN log = 'domain' THEN #{prepend.("pattern")} ELSE pattern END,
+           payload = #{strip_event_type("payload", prepend)}
+    """)
+
+    execute("""
+    UPDATE #{prefix}.domain_event_outbox
+       SET stream_name = #{prepend.("stream_name")},
+           event_payload = #{strip_event_type("event_payload", prepend)}
+    """)
+  end
+
+  # The JSON column with its `event_type` respelled by `respell`, when it has one.
+  defp strip_event_type(column, respell) do
+    """
+    CASE WHEN #{column} ? 'event_type'
+         THEN jsonb_set(#{column}, '{event_type}', to_jsonb(#{respell.("#{column}->>'event_type'")}))
+         ELSE #{column} END
+    """
   end
 
   # Existing rows get xid 0, so they sort before every new row.

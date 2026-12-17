@@ -245,7 +245,7 @@ defmodule Dobro.Runtime.EventsTest do
         """
         INSERT INTO shared.integration_subscriptions
           (handler_module, log, pattern, last_xid, last_position, failure_count, inserted_at, updated_at)
-        VALUES ('Elixir.Gone', 'domain', $1, 0, 0, 0, now(), now())
+        VALUES ('Gone', 'domain', $1, 0, 0, 0, now(), now())
         """,
         [@stream]
       )

@@ -158,7 +158,7 @@ AggregateActor
   → Delivery.run → handler.handle(event) + cursor move (one transaction)
 ```
 
-Stream names come from `AggregateModule.__stream_name__/0`. Event handlers declare which stream they read via `Dobro.App.EventHandler`. Integration publishers are domain handlers that stage integration events (`Dobro.Integration.publish/1`), which `Dobro.App.IntegrationEventHandler`s receive by routing-key pattern.
+Stream names come from `AggregateModule.__stream_name__/0` (`"MyApp.Category_events"`: the module as `inspect/1` spells it, without `Elixir.`, as every stored module name is). Event handlers declare which stream they read via `Dobro.App.EventHandler`. Integration publishers are domain handlers that stage integration events (`Dobro.Integration.publish/1`), which `Dobro.App.IntegrationEventHandler`s receive by routing-key pattern.
 
 ## Event handlers
 

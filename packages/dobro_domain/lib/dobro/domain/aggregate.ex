@@ -98,7 +98,9 @@ defmodule Dobro.Domain.Aggregate do
       @persistence_strategy unquote(persistence_strategy)
       @event_store unquote(event_store)
 
-      def __stream_name__, do: "#{__MODULE__}_events"
+      # Spelled as `inspect/1` spells a module, without `Elixir.`: the name
+      # is stored (streams, cursors) and shown.
+      def __stream_name__, do: "#{inspect(__MODULE__)}_events"
       def __persistence_strategy__, do: @persistence_strategy
       def __event_store__, do: @event_store
     end

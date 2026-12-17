@@ -78,8 +78,29 @@ defmodule Dobro.Ecto.Migrations.EventStoreTest do
     assert version("es_b") == 1
   end
 
-  test "down to 0 drops the table" do
+  test "version 2 respells stream names and event types without Elixir., and down puts it back" do
     migrate(:up, "es_c", 1)
+
+    TestRepo.query!("""
+    INSERT INTO es_c.domain_events
+      (event_id, stream_name, event_number, event_type, payload, metadata, occurred_at, inserted_at)
+    VALUES ('e-1', 'Elixir.My.Thing_events/global/id:1', 1, 'Elixir.My.Events.Happened', '{}', '{}', now(), now())
+    """)
+
+    migrate(:up, "es_c", 2)
+    assert version("es_c") == 2
+
+    assert %{rows: [["My.Thing_events/global/id:1", "My.Events.Happened"]]} =
+             TestRepo.query!("SELECT stream_name, event_type FROM es_c.domain_events")
+
+    migrate(:down, "es_c", 1)
+
+    assert %{rows: [["Elixir.My.Thing_events/global/id:1", "Elixir.My.Events.Happened"]]} =
+             TestRepo.query!("SELECT stream_name, event_type FROM es_c.domain_events")
+  end
+
+  test "down to 0 drops the table" do
+    migrate(:up, "es_c", 2)
     migrate(:down, "es_c", 0)
 
     assert shape("es_c") == %{columns: [], indexes: []}

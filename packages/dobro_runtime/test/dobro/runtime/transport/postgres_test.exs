@@ -304,7 +304,7 @@ defmodule Dobro.Runtime.Transport.PostgresTest do
 
   defp cursor_position(handler, log, key) do
     TestRepo.get_by!(IntegrationSubscriptionSchema,
-      handler_module: to_string(handler),
+      handler_module: inspect(handler),
       log: Atom.to_string(log),
       pattern: key
     ).last_position

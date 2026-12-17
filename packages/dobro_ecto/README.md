@@ -432,7 +432,7 @@ Used by aggregate actors and command handlers for identity resolution.
 
 `domain_event_outbox` (`Dobro.Infra.Data.DomainEventOutboxSchema`, prefix
 `shared`) holds each staged event whole, as `Dobro.App.DomainEventCodec`
-encodes it (`event_type`, `id`, `version`, `metadata`, `payload`), in
+encodes it (`event_type`, the module as `inspect/1` spells it, `id`, `version`, `metadata`, `payload`), in
 `event_payload`. `Dobro.Ecto.Migrations.Events` creates and versions it; the
 runtime reads it in `(xid, id)` order.
 

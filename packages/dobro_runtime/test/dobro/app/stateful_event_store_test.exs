@@ -170,8 +170,8 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
     assert stream == "#{Plan.__stream_name__()}/id:9/case_id:7"
 
     assert history() == [
-             [stream, 1, "Elixir.Dobro.Runtime.StatefulEventStoreTest.Events.PlanOpened", 9],
-             [stream, 2, "Elixir.Dobro.Runtime.StatefulEventStoreTest.Events.PlanRenamed", 9]
+             [stream, 1, "Dobro.Runtime.StatefulEventStoreTest.Events.PlanOpened", 9],
+             [stream, 2, "Dobro.Runtime.StatefulEventStoreTest.Events.PlanRenamed", 9]
            ]
 
     assert plans() == [[7, "Summer", 2]]
@@ -205,7 +205,7 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
 
     assert [
              [_, 1, _, _],
-             [_, 2, "Elixir.Dobro.Runtime.StatefulEventStoreTest.Events.PlanRenamed", _]
+             [_, 2, "Dobro.Runtime.StatefulEventStoreTest.Events.PlanRenamed", _]
            ] = history()
   end
 

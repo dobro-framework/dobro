@@ -23,7 +23,7 @@ defmodule Dobro.App.DomainEventCodec do
   @spec encode(struct()) :: map()
   def encode(%{__struct__: _} = event) do
     %{
-      "event_type" => event.__struct__ |> Atom.to_string(),
+      "event_type" => inspect(event.__struct__),
       "id" => Map.get(event, :id),
       "version" => Map.get(event, :version),
       "metadata" => DTO.to_dto(Map.get(event, :metadata)),

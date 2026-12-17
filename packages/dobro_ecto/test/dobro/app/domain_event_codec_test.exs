@@ -29,7 +29,7 @@ defmodule Dobro.App.DomainEventCodecTest do
     }
 
     assert DomainEventCodec.encode(event) == %{
-             "event_type" => "Elixir.Dobro.TestSupport.SampleEvent",
+             "event_type" => "Dobro.TestSupport.SampleEvent",
              "id" => "evt-1",
              "version" => 1,
              "metadata" => %{
@@ -130,7 +130,7 @@ defmodule Dobro.App.DomainEventCodecTest do
 
   test "decode keeps plain maps when the event has no payload schema" do
     encoded = %{
-      "event_type" => "Elixir.Dobro.TestSupport.SampleEvent",
+      "event_type" => "Dobro.TestSupport.SampleEvent",
       "id" => "msg-3",
       "version" => 2,
       "metadata" => nil,
@@ -144,7 +144,8 @@ defmodule Dobro.App.DomainEventCodecTest do
     assert decoded.metadata == nil
   end
 
-  test "a row written before the envelope decodes with nil metadata" do
+  # Rows written before version 4 spell the module as its atom's text.
+  test "a row written before the envelope decodes with nil metadata, its Elixir. prefix accepted" do
     encoded = %{
       "event_type" => "Elixir.Dobro.TestSupport.SampleEvent",
       "payload" => %{"name" => "Old"},
