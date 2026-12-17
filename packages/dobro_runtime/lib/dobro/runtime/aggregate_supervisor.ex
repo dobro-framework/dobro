@@ -28,10 +28,10 @@ defmodule Dobro.Runtime.AggregateSupervisor do
   In cluster mode the actor acquires an `ActorLock` on start, or this call
   routes to the existing owner via `whereis/1`.
   """
-  def ensure_started(aggregate_module, tenant, identity, opts \\ []) do
+  def ensure_started(aggregate_module, tenant, identity) do
     with {:ok, tenant} <- Tenant.normalize(tenant) do
       key = AggregateActor.actor_key(aggregate_module, tenant, identity)
-      do_ensure_started(aggregate_module, tenant, identity, key, opts, @max_ensure_attempts)
+      do_ensure_started(aggregate_module, tenant, identity, key, @max_ensure_attempts)
     else
       {:error, %Error{} = error} -> {:error, error}
       {:error, reason} -> {:error, Error.new(reason)}
@@ -43,17 +43,17 @@ defmodule Dobro.Runtime.AggregateSupervisor do
     ActorRegistry.lookup(key)
   end
 
-  defp do_ensure_started(_mod, _tenant, _identity, _key, _opts, 0) do
+  defp do_ensure_started(_mod, _tenant, _identity, _key, 0) do
     {:error, Error.new(:aggregate_unavailable)}
   end
 
-  defp do_ensure_started(aggregate_module, tenant, identity, key, opts, attempts) do
+  defp do_ensure_started(aggregate_module, tenant, identity, key, attempts) do
     case resolve_owner(key) do
       {:ok, pid} ->
         {:ok, pid}
 
       :miss ->
-        case start_aggregate_actor(aggregate_module, tenant, identity, key, opts) do
+        case start_aggregate_actor(aggregate_module, tenant, identity, key) do
           {:ok, pid} ->
             {:ok, pid}
 
@@ -61,10 +61,10 @@ defmodule Dobro.Runtime.AggregateSupervisor do
             {:ok, pid}
 
           {:error, {:shutdown, :lock_not_acquired}} ->
-            retry(aggregate_module, tenant, identity, key, opts, attempts)
+            retry(aggregate_module, tenant, identity, key, attempts)
 
           {:error, :lock_not_acquired} ->
-            retry(aggregate_module, tenant, identity, key, opts, attempts)
+            retry(aggregate_module, tenant, identity, key, attempts)
 
           {:error, reason} ->
             {:error, wrap_error(reason)}
@@ -99,19 +99,18 @@ defmodule Dobro.Runtime.AggregateSupervisor do
     end
   end
 
-  defp retry(aggregate_module, tenant, identity, key, opts, attempts) do
+  defp retry(aggregate_module, tenant, identity, key, attempts) do
     Process.sleep(@retry_backoff_ms)
-    do_ensure_started(aggregate_module, tenant, identity, key, opts, attempts - 1)
+    do_ensure_started(aggregate_module, tenant, identity, key, attempts - 1)
   end
 
-  defp start_aggregate_actor(aggregate_module, tenant, identity, key, opts) do
+  defp start_aggregate_actor(aggregate_module, tenant, identity, key) do
     DynamicSupervisor.start_child(
       __MODULE__,
       {AggregateActor,
        aggregate_module: aggregate_module,
        identity: identity,
        tenant: tenant,
-       persistence_strategy: Keyword.get(opts, :persistence_strategy, :stateful),
        actor_key: key,
        name: ActorRegistry.via(key)}
     )

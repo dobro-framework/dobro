@@ -199,8 +199,7 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
         rows.(
           "SELECT handler_module, pattern, payload->>'event_type' FROM P.integration_dead_letters ORDER BY id"
         ),
-      outbox:
-        rows.("SELECT stream_name, event_payload->>'event_type' FROM P.domain_event_outbox")
+      outbox: rows.("SELECT stream_name, event_payload->>'event_type' FROM P.domain_event_outbox")
     }
   end
 

@@ -67,6 +67,22 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
     defapply Events.PlanRenamed
   end
 
+  # The same plan declared event-sourced: what its actor replays.
+  defmodule SourcedPlan do
+    use Dobro.Domain.Aggregate, persistence_strategy: :event_sourced
+
+    identity do
+      field :case_id, :id
+    end
+
+    state do
+      field :name, :string
+    end
+
+    defapply Events.PlanOpened
+    defapply Events.PlanRenamed
+  end
+
   # A transactional write repo over a real table.
   defmodule PlanWriteRepo do
     alias Dobro.Runtime.TestRepo
@@ -222,6 +238,7 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
     {:ok, %{value: plan, events: events}} =
       Plan.open(Plan.Open.new!(%{case_id: 11, name: "Spring"}))
 
+    plan = struct(SourcedPlan, Map.from_struct(plan))
     events = EventEnrichment.stamp_metadata(events, @identity, @tenant, actor: @actor)
 
     assert {:ok, _unit_of_work, _events} =
@@ -233,10 +250,9 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
                []
              )
 
+    # The load follows the aggregate's declaration: no option names the strategy.
     assert {:ok, %UnitOfWork{aggregate: loaded}} =
-             Persistence.load(Plan, :get_by, %{case_id: 11}, @tenant,
-               persistence_strategy: :event_sourced
-             )
+             Persistence.load(SourcedPlan, :get_by, %{case_id: 11}, @tenant)
 
     assert loaded == plan
     assert [[stream, 1, _, 9]] = history()

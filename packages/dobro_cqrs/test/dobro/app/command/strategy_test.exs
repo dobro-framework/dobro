@@ -49,12 +49,6 @@ defmodule Dobro.App.Command.StrategyTest do
     assert strategies.execution == ExecutionStrategy.resolve(:actor_when_identified)
   end
 
-  test "resolve/2 supports event_sourced persistence" do
-    strategies = Strategy.resolve(nil, persistence_strategy: :event_sourced)
-
-    assert strategies.persistence == PersistenceStrategy.resolve(:event_sourced)
-  end
-
   defmodule Journaled do
     use Dobro.Domain.Aggregate, persistence_strategy: :stateful, event_store: true
 
@@ -84,52 +78,83 @@ defmodule Dobro.App.Command.StrategyTest do
   end
 
   describe "event_store" do
+    test "resolve/3 reads event_sourced persistence from the aggregate" do
+      strategies = Strategy.resolve(nil, [], Sourced)
+
+      assert strategies.persistence == PersistenceStrategy.resolve(:event_sourced)
+    end
+
+    test "persistence is the aggregate's: a handler or handle naming it is refused" do
+      assert_raise ArgumentError,
+                   ~r/:persistence_strategy belong to the aggregate .* not to handle/,
+                   fn ->
+                     Strategy.resolve(nil, persistence_strategy: :event_sourced)
+                   end
+
+      assert_raise ArgumentError, ~r/:event_store belong to the aggregate .* not to handle/, fn ->
+        Strategy.resolve(nil, event_store: true)
+      end
+
+      assert_raise ArgumentError, ~r/not to defcommand_handler/, fn ->
+        Strategy.resolve(JournalingHandler, [], Undeclared)
+      end
+    end
+
     test "is off by default, carried to the stateful strategy as its opts" do
       assert Strategy.resolve(nil, []).persistence ==
                {PersistenceStrategy.Stateful, [event_store: false]}
     end
 
-    test "is read from application config, then the aggregate, then the handler, then the handle" do
+    test "is read from application config, then the aggregate's declaration" do
       Application.put_env(:dobro_cqrs, :event_store, true)
       assert Strategy.resolve(nil, [], Undeclared).persistence == stateful(event_store: true)
 
-      Application.delete_env(:dobro_cqrs, :event_store)
+      Application.put_env(:dobro_cqrs, :event_store, false)
       assert Strategy.resolve(nil, [], Journaled).persistence == stateful(event_store: true)
-
-      assert Strategy.resolve(JournalingHandler, [], Undeclared).persistence ==
-               stateful(event_store: true)
-
-      assert Strategy.resolve(JournalingHandler, [event_store: false], Journaled).persistence ==
-               stateful(event_store: false)
     end
 
-    test "the aggregate's persistence strategy is read too, below the handler's" do
-      assert Strategy.resolve(nil, [], Sourced).persistence ==
+    test "the aggregate's persistence strategy is read the same way, above the config" do
+      Application.put_env(:dobro_cqrs, :persistence_strategy, :event_sourced)
+
+      assert Strategy.resolve(nil, [], Undeclared).persistence ==
                PersistenceStrategy.resolve(:event_sourced)
 
-      assert Strategy.resolve(nil, [persistence_strategy: :stateful], Sourced).persistence ==
-               stateful(event_store: false)
+      assert Strategy.resolve(nil, [], Journaled).persistence == stateful(event_store: true)
     end
 
     test "event_sourced implies it, and refuses event_store: false" do
-      assert Strategy.resolve(nil, persistence_strategy: :event_sourced, event_store: true).persistence ==
+      assert Strategy.resolve(nil, [], Sourced).persistence ==
                PersistenceStrategy.resolve(:event_sourced)
 
       assert_raise ArgumentError, ~r/cannot be combined with event_store: false/, fn ->
-        Strategy.resolve(nil, persistence_strategy: :event_sourced, event_store: false)
+        defmodule SourcedWithoutStore do
+          use Dobro.Domain.Aggregate, persistence_strategy: :event_sourced, event_store: false
+
+          state do
+            field :name, :string
+          end
+        end
+
+        Strategy.resolve(nil, [], SourcedWithoutStore)
       end
     end
 
     test "must be a boolean" do
+      Application.put_env(:dobro_cqrs, :event_store, :yes)
+
       assert_raise ArgumentError, ~r/event_store must be true or false/, fn ->
-        Strategy.resolve(nil, event_store: :yes)
+        Strategy.resolve(nil, [], Undeclared)
       end
     end
 
-    test "an explicit module tuple keeps its own event_store" do
-      assert Strategy.resolve(nil,
-               persistence_strategy: {PersistenceStrategy.Stateful, [event_store: true]}
-             ).persistence == stateful(event_store: true)
+    test "an explicit module tuple in the config keeps its own event_store" do
+      Application.put_env(
+        :dobro_cqrs,
+        :persistence_strategy,
+        {PersistenceStrategy.Stateful, [event_store: true]}
+      )
+
+      assert Strategy.resolve(nil, [], Undeclared).persistence == stateful(event_store: true)
     end
 
     defp stateful(opts), do: {PersistenceStrategy.Stateful, opts}

@@ -15,7 +15,6 @@ defmodule Dobro.App.Command.IdentityShorthandTest do
 
     identity :subject, Ref.Ref
     create_identity :id, :uuid, generate: {Dobro.Domain.Id, :generate}
-    load :optional
   end
 
   defmodule ById do

@@ -48,15 +48,13 @@ defmodule Dobro.Runtime.Command.ExecutionStrategy.Actor do
     case AggregateSupervisor.ensure_started(
            aggregate_module,
            pipeline.config.tenant,
-           pipeline.state.identity,
-           persistence_strategy: persistence_shorthand(strategies)
+           pipeline.state.identity
          ) do
       {:ok, pid} ->
         case AggregateActor.execute(
                pid,
                call_fn,
                contract,
-               load_mode(pipeline),
                pipeline.input.message_identity,
                strategies,
                Commit.commit_opts(pipeline)
@@ -83,24 +81,4 @@ defmodule Dobro.Runtime.Command.ExecutionStrategy.Actor do
         merge_errors(pipeline, error)
     end
   end
-
-  # The command declares it (`load :optional`); handlers do not override it.
-  # Sent with each command: the actor answers or creates per command.
-  defp load_mode(%Pipeline{input: %command_module{}}) do
-    if function_exported?(command_module, :__load_mode__, 0),
-      do: command_module.__load_mode__(),
-      else: :required
-  end
-
-  defp persistence_shorthand(%Strategy{
-         persistence: {Dobro.App.Command.PersistenceStrategy.Stateful, _}
-       }),
-       do: :stateful
-
-  defp persistence_shorthand(%Strategy{
-         persistence: {Dobro.App.Command.PersistenceStrategy.EventSourced, _}
-       }),
-       do: :event_sourced
-
-  defp persistence_shorthand(%Strategy{persistence: {mod, _}}), do: mod
 end

@@ -23,8 +23,6 @@ defmodule Dobro.App.CommandHandler.CreateIdentityTest do
       field :id, :uuid, generate: {Dobro.Domain.Id, :generate}
     end
 
-    load :optional
-
     payload do
       field :name, :string
     end

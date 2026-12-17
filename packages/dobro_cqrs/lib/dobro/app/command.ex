@@ -1,6 +1,13 @@
 defmodule Dobro.App.Command do
   @moduledoc """
-  Command macro
+  Command macro.
+
+  A command names what it does to its aggregate through the handler
+  (`handle Cmd, :fun`); whether the aggregate must exist is the aggregate's
+  to say, by the arities it defines for `fun`: `fun/1` creates when there is
+  none, `fun/2` updates one that exists. A create-only function (no `/2`) on
+  an identity that already has an aggregate is refused with `already_exists`;
+  an update-only function (no `/1`) with none is `not_found`.
   """
 
   alias Dobro.App.Command.Helpers
@@ -10,8 +17,6 @@ defmodule Dobro.App.Command do
       import Dobro.App.Command
 
       Module.register_attribute(__MODULE__, :payload_module, accumulate: false)
-      Module.register_attribute(__MODULE__, :load_mode, accumulate: false)
-      Module.put_attribute(__MODULE__, :load_mode, :required)
 
       defstruct payload: %{},
                 identity: %{},
@@ -19,16 +24,6 @@ defmodule Dobro.App.Command do
                 message_identity: nil
 
       def new(%{} = args), do: Helpers.new(__MODULE__, args)
-
-      @before_compile Dobro.App.Command
-    end
-  end
-
-  defmacro __before_compile__(env) do
-    load_mode = Module.get_attribute(env.module, :load_mode) || :required
-
-    quote do
-      def __load_mode__, do: unquote(load_mode)
     end
   end
 
@@ -69,8 +64,6 @@ defmodule Dobro.App.Command do
         create_identity do
           field :id, :uuid, generate: {Dobro.Domain.Id, :generate}
         end
-
-        load :optional
       end
 
   It is cast with the command (so `generate:` fills it at dispatch) and is
@@ -98,25 +91,6 @@ defmodule Dobro.App.Command do
   defmacro create_identity(name, type, opts \\ []) do
     field = {:field, [], [name, type, opts]}
     quote do: create_identity(do: unquote(field))
-  end
-
-  @doc """
-  Whether an identified load may miss (`:optional`) or must find the aggregate (`:required`).
-
-  Default is `:required`. Use `load :optional` for:
-
-    * create-or-update commands (e.g. Save): the aggregate module defines both
-      `fun/1` (create) and `fun/2` (update);
-    * create commands whose identity is generated (`identity do field :id,
-      :uuid, generate: {Dobro.Domain.Id, :generate} end`): the command arrives
-      identified, so it runs in the aggregate's actor, and the aggregate
-      module defines only `fun/1`. Such a create on an identity that already
-      has an aggregate is refused with `already_exists`.
-  """
-  defmacro load(mode) when mode in [:optional, :required] do
-    quote do
-      Module.put_attribute(__MODULE__, :load_mode, unquote(mode))
-    end
   end
 
   defmacro payload(do: block) do

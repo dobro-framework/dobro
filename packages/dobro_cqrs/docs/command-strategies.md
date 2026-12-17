@@ -115,19 +115,28 @@ Delivery is independent of execution: `:inline` + `:outbox` and `:actor` + `:non
 
 ## Strategy resolution
 
-Resolution order (most specific wins):
+Execution and event delivery resolve in this order (most specific wins):
 
 ```
 1. handle/3 options            (per command)
 2. defcommand_handler options  (per handler module)
-3. the aggregate's declaration (use Dobro.Domain.Aggregate, persistence_strategy: …, event_store: …)
-4. config :dobro_cqrs          (application)
-5. hardcoded defaults
+3. config :dobro_cqrs          (application)
+4. hardcoded defaults
 ```
 
-The aggregate sits between the handler and the config because the stream
-belongs to it: one declaration per aggregate is what guarantees a complete
-history, whichever handler runs the command.
+Persistence (`persistence_strategy` and `event_store`) is the aggregate's:
+
+```
+1. the aggregate's declaration (use Dobro.Domain.Aggregate, persistence_strategy: …, event_store: …)
+2. config :dobro_cqrs          (application)
+3. hardcoded defaults
+```
+
+A handler or handle that names either persistence key is refused
+(`ArgumentError`). An aggregate instance is loaded once, by its actor, from
+wherever its declaration says, and every command on it must persist the same
+way, so the stream belongs to the aggregate and one declaration per aggregate
+is what guarantees a complete history, whichever handler runs the command.
 
 ### Hardcoded defaults
 
@@ -511,7 +520,7 @@ All phases below are implemented.
 
 ## Resolved decisions
 
-1. **Per-aggregate persistence override** — Deferred until Phase 4; implemented on `Dobro.Domain.Aggregate` via `persistence_strategy:` option.
+1. **Per-aggregate persistence** — Declared on `Dobro.Domain.Aggregate` via `persistence_strategy:` and `event_store:`, and only there; the aggregate's actor loads it that way (`Dobro.Runtime.Persistence`).
 
 2. **Outbox relay ownership** — Supervised `Dobro.Runtime.OutboxRelay` in `dobro_runtime` (no hard Oban dependency).
 

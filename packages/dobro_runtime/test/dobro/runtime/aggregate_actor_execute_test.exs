@@ -1,6 +1,6 @@
 defmodule Dobro.Runtime.AggregateActorExecuteTest do
-  # How an actor answers each command by the command's own `load`: the
-  # aggregate it loaded (or none) is its state, whichever command started it.
+  # How an actor answers each command by the arities its aggregate defines:
+  # the aggregate it loaded (or none) is its state, whichever command started it.
   use ExUnit.Case, async: false
 
   alias Dobro.App.Auth.TenantContext
@@ -26,15 +26,15 @@ defmodule Dobro.Runtime.AggregateActorExecuteTest do
 
     # Each refuses, saying how it was called, so nothing is committed.
 
-    # `load :optional`: creates when missing, updates when saved.
+    # Create-or-update: `/1` creates when missing, `/2` updates when saved.
     def save(contract), do: {:error, {:created, contract}}
     def save(aggregate, _contract), do: {:error, {:updated, aggregate}}
 
-    # `load :required`: only ever on a saved aggregate.
+    # Update-only (no `/1`): only ever on a saved aggregate.
     def arrange(aggregate, _contract), do: {:error, {:arranged, aggregate}}
 
-    # `load :optional`, create-only (no `/2`): a create whose identity is
-    # generated, or supplied by the client.
+    # Create-only (no `/2`): a create whose identity is generated, or
+    # supplied by the client.
     def create(contract), do: {:error, {:created, contract}}
   end
 
@@ -66,22 +66,22 @@ defmodule Dobro.Runtime.AggregateActorExecuteTest do
     pid
   end
 
-  defp run(pid, fun, load), do: AggregateActor.execute(pid, fun, %{}, load, nil, nil)
+  defp run(pid, fun), do: AggregateActor.execute(pid, fun, %{}, nil, nil)
 
   test "a command that needs a missing aggregate does not stop the next from creating it" do
     pid = actor(%{id: 2})
 
-    assert {:error, %Dobro.Error{reason: :not_found}} = run(pid, :arrange, :required)
+    assert {:error, %Dobro.Error{reason: :not_found}} = run(pid, :arrange)
     # Straight after, on the same actor: the create runs.
-    assert {:error, {:created, %{}}} = run(pid, :save, :optional)
+    assert {:error, {:created, %{}}} = run(pid, :save)
   end
 
   test "a refused create leaves a command that needs the aggregate not found" do
     pid = actor(%{id: 3})
 
-    assert {:error, {:created, %{}}} = run(pid, :save, :optional)
+    assert {:error, {:created, %{}}} = run(pid, :save)
     # Not `arrange/1`, which does not exist: the actor answers, and lives.
-    assert {:error, %Dobro.Error{reason: :not_found}} = run(pid, :arrange, :required)
+    assert {:error, %Dobro.Error{reason: :not_found}} = run(pid, :arrange)
     assert Process.alive?(pid)
   end
 
@@ -89,28 +89,28 @@ defmodule Dobro.Runtime.AggregateActorExecuteTest do
     pid = actor(%{id: 5})
     DynamicSupervisor.terminate_child(AggregateSupervisor, pid)
 
-    assert {:error, :actor_stopped} = run(pid, :save, :optional)
+    assert {:error, :actor_stopped} = run(pid, :save)
   end
 
   test "a saved aggregate is given to every command" do
     pid = actor(@saved)
 
-    assert {:error, {:updated, %{name: "saved"}}} = run(pid, :save, :optional)
-    assert {:error, {:arranged, %{name: "saved"}}} = run(pid, :arrange, :required)
+    assert {:error, {:updated, %{name: "saved"}}} = run(pid, :save)
+    assert {:error, {:arranged, %{name: "saved"}}} = run(pid, :arrange)
   end
 
   test "a create-only command creates on an identity with no aggregate" do
     pid = actor(%{id: 4})
 
-    assert {:error, {:created, %{}}} = run(pid, :create, :optional)
+    assert {:error, {:created, %{}}} = run(pid, :create)
   end
 
   test "a create-only command on an identity that has an aggregate is already_exists" do
     pid = actor(@saved)
 
-    assert {:error, %Dobro.Error{reason: :already_exists}} = run(pid, :create, :optional)
+    assert {:error, %Dobro.Error{reason: :already_exists}} = run(pid, :create)
     # The actor answers, and lives, for the next command.
-    assert {:error, {:updated, %{name: "saved"}}} = run(pid, :save, :optional)
+    assert {:error, {:updated, %{name: "saved"}}} = run(pid, :save)
     assert Process.alive?(pid)
   end
 

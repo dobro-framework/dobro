@@ -157,6 +157,13 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
         field(:colour, :string)
       end
     end
+
+    defevent IdentifiedWidgetRenamed do
+      payload do
+        field(:widget_id, :id)
+        field(:name, :string)
+      end
+    end
   end
 
   defmodule UpdatableWidget do
@@ -235,6 +242,49 @@ defmodule Dobro.Domain.Aggregate.HelpersTest do
     end
 
     defapply(UpdateEvents.WidgetDetailsUpdated, [:name, :colour])
+  end
+
+  defmodule IdentifiedWidget do
+    use Dobro.Domain.Aggregate
+    import Dobro.State
+
+    identity do
+      field :widget_id, :id
+    end
+
+    state do
+      field(:name, :string, required: true)
+    end
+
+    defapply(UpdateEvents.IdentifiedWidgetRenamed, [:name])
+  end
+
+  describe "defapply" do
+    test "hydrates the aggregate's identity from the payload beside the listed fields" do
+      event = %UpdateEvents.IdentifiedWidgetRenamed{
+        id: "evt-1",
+        version: 1,
+        payload: %UpdateEvents.IdentifiedWidgetRenamed.Payload{widget_id: 7, name: "Lamp"}
+      }
+
+      {:ok, replayed} = IdentifiedWidget.apply(struct(IdentifiedWidget, version: 0), event)
+
+      assert replayed.widget_id == 7
+      assert replayed.name == "Lamp"
+      assert replayed.version == 1
+    end
+
+    test "leaves the identity as it is when the payload has none" do
+      event = %UpdateEvents.IdentifiedWidgetRenamed{
+        id: "evt-2",
+        version: 2,
+        payload: %UpdateEvents.IdentifiedWidgetRenamed.Payload{name: "Lamp"}
+      }
+
+      widget = struct(IdentifiedWidget, widget_id: 7, name: "Lantern", version: 1)
+
+      assert {:ok, %{widget_id: 7, name: "Lamp"}} = IdentifiedWidget.apply(widget, event)
+    end
   end
 
   test "a function condition decides from the pipeline" do

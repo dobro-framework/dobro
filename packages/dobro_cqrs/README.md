@@ -106,7 +106,7 @@ With `:outbox`, the configured domain outbox decides where events are staged
 and how they are delivered: see `config :dobro_runtime, :domain_events` in the
 `dobro_runtime` README.
 
-Per-handler, per-handle and per-aggregate overrides are supported — see [Command Strategies RFC](command-strategies.html).
+Execution and event delivery take per-handler and per-handle overrides; persistence (`persistence_strategy`, `event_store`) is declared on the aggregate alone — see [Command Strategies RFC](command-strategies.html).
 
 Commands that declare an **`identity`** block require `dobro_runtime` when using `:actor_when_identified` or `:actor`. Without runtime, handlers return a `:runtime_required` error.
 

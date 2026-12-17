@@ -1,6 +1,13 @@
 defmodule Dobro.Runtime.Persistence do
-  @moduledoc false
+  @moduledoc """
+  Loads an aggregate for its actor, the way the aggregate declares
+  (`use Dobro.Domain.Aggregate, persistence_strategy: …`): an event-sourced
+  aggregate is replayed from its stream, any other is read from its write
+  repo. A missing aggregate loads as none (`aggregate: nil`); whether a
+  command may run without one is decided per command, in the actor.
+  """
 
+  alias Dobro.App.Command.PersistenceStrategy.EventSourced
   alias Dobro.App.Command.Strategy
   alias Dobro.App.EventStore
   alias Dobro.Error
@@ -9,39 +16,27 @@ defmodule Dobro.Runtime.Persistence do
 
   use Dobro.Spec.Consumer, ports: [write_repo: Dobro.Infra.Data.WriteRepo.Port]
 
-  def load(aggregate_module, load_fn, identity, tenant, opts \\ []) do
-    strategy =
-      Keyword.get(opts, :persistence_strategy) || persistence_strategy(aggregate_module)
-
-    load_mode = Keyword.get(opts, :load, :required)
-
-    case strategy do
-      :event_sourced ->
-        load_from_event_store(aggregate_module, identity, tenant, load_mode)
-
-      _ ->
-        load_from_write_repo(aggregate_module, load_fn, identity, tenant, load_mode)
+  @spec load(module(), atom(), map() | nil, term()) :: {:ok, UnitOfWork.t()} | {:error, term()}
+  def load(aggregate_module, load_fn, identity, tenant) do
+    case Strategy.resolve(nil, [], aggregate_module).persistence do
+      {EventSourced, _opts} -> load_from_event_store(aggregate_module, identity, tenant)
+      _ -> load_from_write_repo(aggregate_module, load_fn, identity, tenant)
     end
   end
 
-  defp load_from_event_store(_aggregate_module, nil, _tenant, _load_mode), do: {:ok, nil}
+  defp load_from_event_store(_aggregate_module, nil, _tenant), do: {:ok, none()}
 
-  defp load_from_event_store(aggregate_module, identity, tenant, load_mode) do
+  defp load_from_event_store(aggregate_module, identity, tenant) do
     stream_name = EventStore.stream_id(aggregate_module, tenant, identity)
 
     case EventStore.replay(aggregate_module, stream_name) do
-      {:ok, nil} ->
-        maybe_optional_miss(load_mode)
-
-      {:ok, aggregate} ->
-        {:ok, UnitOfWork.new(%{aggregate: aggregate, schema: nil})}
-
-      {:error, error} ->
-        {:error, error}
+      {:ok, nil} -> {:ok, none()}
+      {:ok, aggregate} -> {:ok, UnitOfWork.new(%{aggregate: aggregate, schema: nil})}
+      {:error, error} -> {:error, error}
     end
   end
 
-  defp load_from_write_repo(aggregate_module, load_fn, identity, tenant, load_mode) do
+  defp load_from_write_repo(aggregate_module, load_fn, identity, tenant) do
     repo_module = write_repo(for: [aggregate: aggregate_module, operation: load_fn])
     context = RepoContext.for_tenant(tenant, :write)
 
@@ -53,39 +48,15 @@ defmodule Dobro.Runtime.Persistence do
       end
 
     case load_fn_result do
-      {:ok, nil} ->
-        maybe_optional_miss(load_mode)
-
-      {:ok, unit_of_work} ->
-        {:ok, unit_of_work}
-
-      {:error, %Error{reason: :not_found}} ->
-        maybe_optional_miss(load_mode)
-
-      {:error, error} ->
-        {:error, repo_error_to_error_struct(error)}
-
-      error ->
-        {:error, repo_error_to_error_struct(error)}
+      {:ok, nil} -> {:ok, none()}
+      {:ok, unit_of_work} -> {:ok, unit_of_work}
+      {:error, %Error{reason: :not_found}} -> {:ok, none()}
+      {:error, error} -> {:error, repo_error_to_error_struct(error)}
+      error -> {:error, repo_error_to_error_struct(error)}
     end
   end
 
-  defp maybe_optional_miss(:optional) do
-    {:ok, UnitOfWork.new(%{aggregate: nil, schema: nil})}
-  end
-
-  defp maybe_optional_miss(_required) do
-    {:error, Error.new(:not_found)}
-  end
-
-  defp persistence_strategy(aggregate_module) do
-    if function_exported?(aggregate_module, :__persistence_strategy__, 0) do
-      aggregate_module.__persistence_strategy__() ||
-        Strategy.lookup(:persistence_strategy, [])
-    else
-      Strategy.lookup(:persistence_strategy, [])
-    end
-  end
+  defp none, do: UnitOfWork.new(%{aggregate: nil, schema: nil})
 
   defp repo_error_to_error_struct(%Error{} = error), do: error
 
