@@ -379,15 +379,27 @@ defmodule Dobro.Runtime.EventsTest do
     def __identity_fields__, do: [:id]
   end
 
-  test "the domain partition key names the aggregate instance" do
+  test "the outbox strategy partitions a row by the aggregate instance's stream id" do
     tenant = %Dobro.App.Auth.TenantContext{id: 7}
+    event = Happened.new()
 
-    assert Dobro.Runtime.Command.EventDeliveryStrategy.Outbox.partition_key(
-             Thing,
-             %Thing{id: 3},
-             tenant
-           ) ==
-             "Thing_events/tenant:7/id:3"
+    TestRepo.transaction(fn ->
+      :ok =
+        Dobro.Runtime.Command.EventDeliveryStrategy.Outbox.stage(
+          [event],
+          %{aggregate: %Thing{id: 3}, tenant: tenant},
+          []
+        )
+    end)
+
+    assert %{rows: [["Thing_events", "Thing_events/tenant:7/id:3"]]} =
+             TestRepo.query!(
+               "SELECT stream_name, partition_key FROM shared.domain_event_outbox WHERE event_payload->>'id' = $1",
+               [event.id]
+             )
+
+    assert "Thing_events/tenant:7/id:3" ==
+             Dobro.App.EventStore.aggregate_stream_id(%Thing{id: 3}, tenant)
   end
 
   test "partition_hash is stable for a key, however the row was written" do
