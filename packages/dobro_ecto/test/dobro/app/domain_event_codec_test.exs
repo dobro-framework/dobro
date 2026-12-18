@@ -53,6 +53,107 @@ defmodule Dobro.App.DomainEventCodecTest do
     end
   end
 
+  defmodule Credentials do
+    use Dobro.Domain.EventDefinition, namespace: "codec_test"
+
+    alias Dobro.Domain.Secret
+
+    defcontract Device do
+      field :name, :string
+      field :token, Secret
+    end
+
+    defevent PasswordChanged do
+      payload do
+        field :id, :id
+        field :encrypted_password, Secret
+        field :changed_at, :datetime
+        field :devices, list_of(Device)
+      end
+    end
+  end
+
+  describe "a secret in a payload" do
+    defp password_changed do
+      {:ok, event} =
+        Credentials.PasswordChanged.new(%{
+          payload: %{
+            id: 7,
+            encrypted_password: "$2b$hash",
+            changed_at: @at,
+            devices: [%{name: "Phone", token: "tok-1"}]
+          }
+        })
+
+      event
+    end
+
+    test "is held as a Secret, which does not print" do
+      %{payload: payload} = password_changed()
+
+      assert %Dobro.Domain.Secret{} = payload.encrypted_password
+      assert Dobro.Domain.Secret.value(payload.encrypted_password) == "$2b$hash"
+      refute inspect(payload) =~ "$2b$hash"
+      refute inspect(payload) =~ "tok-1"
+    end
+
+    test "is encoded whole for delivery and as nil for the journal, at any depth" do
+      event = password_changed()
+
+      assert DomainEventCodec.encode(event)["payload"] == %{
+               id: 7,
+               encrypted_password: "$2b$hash",
+               changed_at: @at,
+               devices: [%{name: "Phone", token: "tok-1"}]
+             }
+
+      journaled = DomainEventCodec.encode_for_journal(event)
+
+      assert journaled["payload"] == %{
+               id: 7,
+               encrypted_password: nil,
+               changed_at: @at,
+               devices: [%{name: "Phone", token: nil}]
+             }
+
+      assert Map.delete(journaled, "payload") ==
+               Map.delete(DomainEventCodec.encode(event), "payload")
+    end
+
+    test "makes the event not journaled whole, unless it has no value" do
+      refute DomainEventCodec.journaled_whole?(password_changed())
+
+      {:ok, without} = Credentials.PasswordChanged.new(%{payload: %{id: 7, changed_at: @at}})
+      assert DomainEventCodec.journaled_whole?(without)
+
+      {:ok, named} = Named.ThingHappened.new(%{payload: %{name: "Lamp"}})
+      assert DomainEventCodec.journaled_whole?(named)
+      assert DomainEventCodec.encode_for_journal(named) == DomainEventCodec.encode(named)
+    end
+
+    test "decodes as nil from a journaled row, and whole from a delivered one" do
+      event = password_changed()
+      round_trip = fn encoded -> encoded |> Jason.encode!() |> Jason.decode!() end
+
+      assert %Credentials.PasswordChanged{payload: journaled} =
+               event
+               |> DomainEventCodec.encode_for_journal()
+               |> round_trip.()
+               |> DomainEventCodec.decode()
+
+      assert journaled.id == 7
+      assert journaled.encrypted_password == nil
+      assert [%{name: "Phone", token: nil}] = journaled.devices
+
+      assert %Credentials.PasswordChanged{payload: delivered} =
+               event |> DomainEventCodec.encode() |> round_trip.() |> DomainEventCodec.decode()
+
+      assert Dobro.Domain.Secret.value(delivered.encrypted_password) == "$2b$hash"
+      assert [%{token: token}] = delivered.devices
+      assert Dobro.Domain.Secret.value(token) == "tok-1"
+    end
+  end
+
   test "a declared name is the event type, and decodes to its module" do
     {:ok, event} = Named.ThingHappened.new(%{payload: %{name: "Lamp"}})
 

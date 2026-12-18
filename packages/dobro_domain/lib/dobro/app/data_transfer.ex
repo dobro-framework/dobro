@@ -1,6 +1,7 @@
 defmodule Dobro.App.DataTransfer do
   @moduledoc """
-  Provides a DTO protocol to convert structs to DTOs
+  Provides a DTO protocol to convert structs to DTOs, and a Journal protocol
+  for the form the event store keeps.
   """
   defprotocol DTO do
     @fallback_to_any true
@@ -24,6 +25,43 @@ defmodule Dobro.App.DataTransfer do
     end
 
     def to_dto(other), do: other
+  end
+
+  defprotocol Journal do
+    @moduledoc """
+    How a value is kept in the event store.
+
+    Everything is journaled as its DTO unless its type says otherwise: the
+    fallback walks structs, lists and maps as `DTO` does, so a value that
+    implements this protocol answers for itself at any depth. `Dobro.Domain.Secret`
+    is journaled as nil; the outbox, a row and a handler still get its `DTO`.
+    """
+    @fallback_to_any true
+    @spec to_journal(term()) :: term()
+    def to_journal(data)
+  end
+
+  defimpl Journal, for: Any do
+    def to_journal(%_{} = struct) do
+      # A type with its own DTO (a date, an amount, a single-value value
+      # object) is journaled as that; only a plain struct is walked.
+      if DTO.impl_for(struct) == DTO.Any do
+        struct
+        |> Map.from_struct()
+        |> Map.delete(:__meta__)
+        |> Enum.into(%{}, fn {k, v} -> {k, Journal.to_journal(v)} end)
+      else
+        DTO.to_dto(struct)
+      end
+    end
+
+    def to_journal(list) when is_list(list), do: Enum.map(list, &Journal.to_journal/1)
+
+    def to_journal(map) when is_map(map) do
+      Enum.into(map, %{}, fn {k, v} -> {k, Journal.to_journal(v)} end)
+    end
+
+    def to_journal(other), do: other
   end
 
   defimpl DTO, for: Date do

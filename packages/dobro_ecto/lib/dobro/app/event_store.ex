@@ -50,7 +50,8 @@ defmodule Dobro.App.EventStore do
 
   Each row holds one event's parts (`event_id`, `event_type`, `payload`,
   `metadata`) with its `version` as `event_number`, and the tenant and time
-  promoted from the metadata. Conflicts on the unique `(stream_name,
+  promoted from the metadata. The payload is stored in its journal form
+  (`Dobro.App.DataTransfer.Journal`): a `Dobro.Domain.Secret` as nil. Conflicts on the unique `(stream_name,
   event_number)` index return `{:error, :concurrent_modification}`.
   """
   @spec append(String.t(), [struct()]) :: :ok | {:error, term()}
@@ -59,7 +60,7 @@ defmodule Dobro.App.EventStore do
 
     rows =
       Enum.map(events, fn event ->
-        encoded = DomainEventCodec.encode(event)
+        encoded = DomainEventCodec.encode_for_journal(event)
         metadata = encoded["metadata"] || %{}
 
         %{

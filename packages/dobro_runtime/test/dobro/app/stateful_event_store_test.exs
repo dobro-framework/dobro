@@ -28,6 +28,14 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
         field :name, :string
       end
     end
+
+    defevent PlanLocked do
+      payload do
+        field :case_id, :id
+        field :locked_by, :string
+        field :passcode, Dobro.Domain.Secret
+      end
+    end
   end
 
   defmodule Plan do
@@ -42,6 +50,8 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
 
     state do
       field :name, :string
+      field :locked_by, :string
+      field :passcode, Dobro.Domain.Secret
     end
 
     defcontract Open do
@@ -51,6 +61,11 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
 
     defcontract Rename do
       field :name, :string, required: true
+    end
+
+    defcontract Lock do
+      field :locked_by, :string, required: true
+      field :passcode, Dobro.Domain.Secret, required: true
     end
 
     def open(%Open{} = input) do
@@ -66,8 +81,16 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
       |> apply_changes()
     end
 
+    def lock(%__MODULE__{} = plan, %Lock{} = input) do
+      plan
+      |> pipeline(input)
+      |> add_event(Events.PlanLocked)
+      |> apply_changes()
+    end
+
     defapply Events.PlanOpened
     defapply Events.PlanRenamed
+    defapply Events.PlanLocked
   end
 
   # The same plan declared event-sourced: what its actor replays.
@@ -207,6 +230,47 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
     stream = EventStore.aggregate_stream_id(saved.aggregate, @tenant)
     assert {:ok, replayed} = EventStore.replay(Plan, stream)
     assert replayed == saved.aggregate
+  end
+
+  test "a secret reaches the aggregate and the event, and is journaled as nil" do
+    assert {:ok, saved, _} = open(7, "Spring")
+
+    {:ok, %{value: plan, events: events}} =
+      Plan.lock(saved.aggregate, Plan.Lock.new!(%{locked_by: "Ada", passcode: "1234"}))
+
+    assert {:ok, saved, [locked]} = commit(%{saved | aggregate: plan}, events)
+
+    # What is saved and what handlers are sent keep the field.
+    assert Dobro.Domain.Secret.value(saved.aggregate.passcode) == "1234"
+    assert Dobro.Domain.Secret.value(locked.payload.passcode) == "1234"
+
+    %{rows: [[payload]]} =
+      TestRepo.query!("SELECT payload FROM event_store.domain_events WHERE event_number = 2")
+
+    assert payload == %{"case_id" => 7, "locked_by" => "Ada", "passcode" => nil}
+
+    # So a replay has everything but the secret.
+    stream = EventStore.aggregate_stream_id(saved.aggregate, @tenant)
+    assert {:ok, replayed} = EventStore.replay(Plan, stream)
+    assert replayed == %{saved.aggregate | passcode: nil}
+  end
+
+  test "an event-sourced aggregate refuses an event that carries a secret" do
+    assert {:ok, saved, _} = open(12, "Spring")
+
+    {:ok, %{value: plan, events: events}} =
+      Plan.lock(saved.aggregate, Plan.Lock.new!(%{locked_by: "Ada", passcode: "1234"}))
+
+    assert {:error, %Dobro.Error{reason: :event_sourced_needs_whole_payload}} =
+             EventSourced.persist(
+               UnitOfWork.new(%{aggregate: plan, schema: nil}),
+               events,
+               @tenant,
+               @identity,
+               []
+             )
+
+    assert [[_, 1, _, _]] = history()
   end
 
   test "a conflicting event number saves neither the row nor the event" do

@@ -451,6 +451,13 @@ persistence strategies use it, so a
 stateful aggregate that journals (`event_store: true`) and an event-sourced one
 share the stream shape, and `replay/2` rebuilds either.
 
+The payload is stored in its journal form (`Dobro.App.DataTransfer.Journal`),
+which is its DTO unless a type says otherwise: a `Dobro.Domain.Secret` (a
+credential, a token) is stored as nil at any depth, while the aggregate's row,
+the outbox and the handlers get its value. A replay has it nil, so only a
+stateful aggregate's events may carry a secret; an event-sourced aggregate
+refuses one (`:event_sourced_needs_whole_payload`).
+
 ---
 
 ## Multi-tenancy
