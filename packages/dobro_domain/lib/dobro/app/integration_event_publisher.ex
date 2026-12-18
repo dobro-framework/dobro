@@ -130,6 +130,7 @@ defmodule Dobro.App.IntegrationEventPublisher do
       event_name: name,
       payload: payload,
       causation_id: event.id,
+      correlation_id: correlation_id(event),
       partition_key: fetch_field(event.payload, Keyword.fetch!(opts, :subject_id)),
       subject_type: subject_type(opts, event.payload),
       subject_id: fetch_field(event.payload, Keyword.fetch!(opts, :subject_id)),
@@ -174,6 +175,9 @@ defmodule Dobro.App.IntegrationEventPublisher do
     do: %{type: Map.get(actor, :type), id: Map.get(actor, :id), name: Map.get(actor, :name)}
 
   defp actor_data(_), do: nil
+
+  defp correlation_id(%{metadata: %{correlation_id: id}}), do: id
+  defp correlation_id(_event), do: nil
 
   defp occurred_at(%{metadata: %{occurred_at: %DateTime{} = at}}), do: at
   defp occurred_at(_), do: nil

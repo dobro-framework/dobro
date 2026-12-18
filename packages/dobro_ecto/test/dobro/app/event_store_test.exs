@@ -58,7 +58,7 @@ defmodule Dobro.App.EventStoreTest do
       stream =
         EventStore.stream_id(SampleAggregate, TenantContext.new(id: 61), %{id: 2})
 
-      assert stream == "sample/id:61/id:2"
+      assert stream == "sample/tenant:61/id:2"
     end
 
     test "different tenant ids produce different streams for the same identity" do

@@ -153,12 +153,12 @@ defmodule Dobro.App.Command.Commit do
                     persistence_opts
                   ),
                 :ok <- run_after_persist(after_persist, unit_of_work, tenant),
-                :ok <- delivery_mod.stage(events, context, delivery_opts) do
+                :ok <- delivery_mod.stage(events, staged(context, unit_of_work), delivery_opts) do
              {:ok, {unit_of_work, events}}
            end
          end) do
       {:ok, {unit_of_work, events}} ->
-        deliver(delivery_mod, events, context, delivery_opts, unit_of_work)
+        deliver(delivery_mod, events, staged(context, unit_of_work), delivery_opts, unit_of_work)
 
       {:error, error} ->
         {:error, error}
@@ -193,8 +193,14 @@ defmodule Dobro.App.Command.Commit do
            end
          end) do
       {:ok, {unit_of_work, events}} ->
-        with :ok <- delivery_mod.stage(events, context, delivery_opts) do
-          deliver(delivery_mod, events, context, delivery_opts, unit_of_work)
+        with :ok <- delivery_mod.stage(events, staged(context, unit_of_work), delivery_opts) do
+          deliver(
+            delivery_mod,
+            events,
+            staged(context, unit_of_work),
+            delivery_opts,
+            unit_of_work
+          )
         end
 
       {:error, error} ->
@@ -225,8 +231,14 @@ defmodule Dobro.App.Command.Commit do
              persistence_opts
            ),
          :ok <- run_after_persist(after_persist, unit_of_work, tenant),
-         :ok <- stage_in_transaction(delivery_mod, events, context, delivery_opts) do
-      deliver(delivery_mod, events, context, delivery_opts, unit_of_work)
+         :ok <-
+           stage_in_transaction(
+             delivery_mod,
+             events,
+             staged(context, unit_of_work),
+             delivery_opts
+           ) do
+      deliver(delivery_mod, events, staged(context, unit_of_work), delivery_opts, unit_of_work)
     end
   end
 
@@ -253,10 +265,15 @@ defmodule Dobro.App.Command.Commit do
              persistence_opts
            ),
          :ok <- run_after_persist(after_persist, unit_of_work, tenant),
-         :ok <- delivery_mod.stage(events, context, delivery_opts) do
-      deliver(delivery_mod, events, context, delivery_opts, unit_of_work)
+         :ok <- delivery_mod.stage(events, staged(context, unit_of_work), delivery_opts) do
+      deliver(delivery_mod, events, staged(context, unit_of_work), delivery_opts, unit_of_work)
     end
   end
+
+  # The delivery strategy sees the aggregate as persisted, so what it stages
+  # names the instance the way its stream does (an assigned id included).
+  defp staged(context, %{aggregate: aggregate}), do: %{context | aggregate: aggregate}
+  defp staged(context, _unit_of_work), do: context
 
   defp run_after_persist(nil, _unit_of_work, _tenant), do: :ok
 

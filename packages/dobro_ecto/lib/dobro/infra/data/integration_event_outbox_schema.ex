@@ -22,6 +22,7 @@ defmodule Dobro.Infra.Data.IntegrationEventOutboxSchema do
     field :routing_key, :string
     field :payload, :map
     field :causation_id, :binary_id
+    field :correlation_id, :string
     field :partition_key, :string
     field :subject_type, :string
     field :subject_id, :string

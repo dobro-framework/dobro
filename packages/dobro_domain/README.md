@@ -600,7 +600,13 @@ command is not). Dobro carries the actor as plain data and has no notion of an
 
 Commands keep their own `Dobro.Domain.Messages.MessageIdentity` (`id`,
 `correlation_id`, `causation_id`) in flight; an event's correlation and
-causation derive from it.
+causation derive from it. A command run from an API route starts a new
+correlation unless its context says what it is done on behalf of:
+`ExecutionContext.caused_by(context, event)` makes every command run with
+the context carry the event's correlation and name the event as its
+causation, so what a handler or a job records follows from the event it
+reacted to. A job carries the event's id and correlation id in its
+arguments and rebuilds the cause from them.
 
 ### Event payloads vs aggregate types
 

@@ -24,7 +24,7 @@ defmodule Dobro.Ecto.Migrations.EventStoreTest do
 
     on_exit(fn ->
       Ecto.Adapters.SQL.Sandbox.unboxed_run(TestRepo, fn ->
-        for prefix <- ~w(es_a es_b es_c es_r) do
+        for prefix <- ~w(es_a es_b es_c es_r es_t) do
           TestRepo.query!("DROP SCHEMA IF EXISTS #{prefix} CASCADE")
         end
       end)
@@ -133,6 +133,40 @@ defmodule Dobro.Ecto.Migrations.EventStoreTest do
              TestRepo.query!(
                "SELECT stream_name, event_type FROM es_r.domain_events WHERE event_id = 'e-1'"
              )
+  end
+
+  test "version 4 respells the tenant partition tenant:<id>, and down puts it back" do
+    migrate(:up, "es_t", 3)
+
+    TestRepo.query!("""
+    INSERT INTO es_t.domain_events
+      (event_id, stream_name, event_number, event_type, payload, metadata, occurred_at, inserted_at)
+    VALUES ('e-1', 'my.thing/id:61/id:1', 1, 'my.happened', '{}', '{}', now(), now()),
+           ('e-2', 'my.thing/global/id:2', 1, 'my.happened', '{}', '{}', now(), now()),
+           ('e-3', 'my.other/id:61/case_id:3', 1, 'my.happened', '{}', '{}', now(), now())
+    """)
+
+    migrate(:up, "es_t", 4)
+    assert version("es_t") == 4
+
+    assert %{
+             rows: [
+               ["my.thing/tenant:61/id:1"],
+               ["my.thing/global/id:2"],
+               ["my.other/tenant:61/case_id:3"]
+             ]
+           } = TestRepo.query!("SELECT stream_name FROM es_t.domain_events ORDER BY event_id")
+
+    migrate(:down, "es_t", 3)
+
+    assert %{
+             rows: [
+               ["my.thing/id:61/id:1"],
+               ["my.thing/global/id:2"],
+               ["my.other/id:61/case_id:3"]
+             ]
+           } =
+             TestRepo.query!("SELECT stream_name FROM es_t.domain_events ORDER BY event_id")
   end
 
   test "down to 0 drops the table" do

@@ -92,7 +92,7 @@ defmodule Dobro.Graphql.SubscriptionTest do
 
     tenant = TenantContext.new(%{id: 3, identifier: "acme"})
 
-    assert {:ok, topic: "id:3:item:7"} =
+    assert {:ok, topic: "tenant:3:item:7"} =
              config(:progress).(%{id: "7"}, context(%{id: 1, type: "user"}, tenant))
   end
 
@@ -103,7 +103,7 @@ defmodule Dobro.Graphql.SubscriptionTest do
   end
 
   test "publishers send to the owning tenant's topic and the global one" do
-    assert ["id:3:item:7", "global:item:7"] =
+    assert ["tenant:3:item:7", "global:item:7"] =
              Dobro.App.Api.publish_topics(ProgressApi, :progress, %{id: "7"}, 3)
 
     assert ["global:item:7"] =

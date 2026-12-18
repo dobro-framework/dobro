@@ -24,7 +24,8 @@ defmodule Dobro.Runtime.EventStoreTest do
   test "append writes one row per event, with the tenant and time promoted, and read reassembles" do
     events = [event(1), event(2)]
 
-    assert {:ok, :ok} = TestRepo.transaction(fn -> EventStore.append("S/id:9/id:1", events) end)
+    assert {:ok, :ok} =
+             TestRepo.transaction(fn -> EventStore.append("S/tenant:9/id:1", events) end)
 
     assert %{rows: rows} =
              TestRepo.query!("""
@@ -50,7 +51,7 @@ defmodule Dobro.Runtime.EventStoreTest do
     assert meta["causation_id"] == "cmd-1"
     assert meta["actor"] == %{"type" => "user", "id" => 5, "name" => "Ada"}
 
-    assert EventStore.read_stream("S/id:9/id:1") == events
+    assert EventStore.read_stream("S/tenant:9/id:1") == events
   end
 
   test "a global event has no tenant" do
@@ -63,11 +64,11 @@ defmodule Dobro.Runtime.EventStoreTest do
 
   test "a second event at the same number is a concurrent modification, and leaves no row" do
     assert {:ok, :ok} =
-             TestRepo.transaction(fn -> EventStore.append("S/id:9/id:1", [event(1)]) end)
+             TestRepo.transaction(fn -> EventStore.append("S/tenant:9/id:1", [event(1)]) end)
 
     assert {:error, %Dobro.Error{reason: :concurrent_modification}} =
              TestRepo.transaction(fn ->
-               case EventStore.append("S/id:9/id:1", [event(1), event(2)]) do
+               case EventStore.append("S/tenant:9/id:1", [event(1), event(2)]) do
                  {:error, error} -> TestRepo.rollback(error)
                  :ok -> :ok
                end

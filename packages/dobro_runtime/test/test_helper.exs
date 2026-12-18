@@ -38,9 +38,15 @@ end
 
 {:ok, _} = repo.start_link()
 
+# Each Dobro version is a migration of its own, so a test database made at
+# an earlier version is brought up to date (`up/0` is idempotent).
 Ecto.Migrator.run(
   repo,
-  [{1, Dobro.Runtime.TestRepo.EventsMigration}, {2, Dobro.Runtime.TestRepo.EventStoreMigration}],
+  [
+    {Dobro.Ecto.Migrations.Events.current_version(), Dobro.Runtime.TestRepo.EventsMigration},
+    {1000 + Dobro.Ecto.Migrations.EventStore.current_version(),
+     Dobro.Runtime.TestRepo.EventStoreMigration}
+  ],
   :up,
   all: true,
   log: false

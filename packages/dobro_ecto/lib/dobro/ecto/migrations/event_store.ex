@@ -9,8 +9,8 @@ defmodule Dobro.Ecto.Migrations.EventStore do
       defmodule MyApp.Repo.Migrations.AddDobroEventStore do
         use Ecto.Migration
 
-        def up, do: Dobro.Ecto.Migrations.EventStore.up(version: 3)
-        def down, do: Dobro.Ecto.Migrations.EventStore.down(version: 2)
+        def up, do: Dobro.Ecto.Migrations.EventStore.up(version: 4)
+        def down, do: Dobro.Ecto.Migrations.EventStore.down(version: 3)
       end
 
   `up(version: n)` brings the table to version `n`. `down(version: n)` takes it
@@ -33,6 +33,8 @@ defmodule Dobro.Ecto.Migrations.EventStore do
      (the rows' name before names were declared). The renames come from the modules loaded when the migration runs
      (`Names.renames/0`), or from `renames:` (`%{streams: %{old => new},
      events: %{old => new}}`).
+  4. A stream's tenant partition spelled `tenant:<id>` (`people.person/tenant:2/id:353`)
+     in place of `id:<id>`, so it reads as the tenant and not as a second identity.
 
   Every statement takes `prefix:` (default `"event_store"`).
   """
@@ -42,7 +44,7 @@ defmodule Dobro.Ecto.Migrations.EventStore do
   alias Dobro.Domain.Names
   alias Dobro.Ecto.Migrations.Events
 
-  @current_version 3
+  @current_version 4
   @default_prefix "event_store"
   @table "domain_events"
 
@@ -168,10 +170,25 @@ defmodule Dobro.Ecto.Migrations.EventStore do
     """)
   end
 
+  # Version 4: the tenant partition spelled `tenant:<id>`.
+
+  defp change(4, :up, prefix) do
+    execute(
+      "UPDATE #{prefix}.#{@table} SET stream_name = #{Events.respell_partition("stream_name", "id", "tenant")}"
+    )
+  end
+
+  defp change(4, :down, prefix) do
+    execute(
+      "UPDATE #{prefix}.#{@table} SET stream_name = #{Events.respell_partition("stream_name", "tenant", "id")}"
+    )
+  end
+
   # Version 3: declared names replace the modules' names.
 
   defp change(3, :up, prefix, opts), do: respell(prefix, renames(opts))
   defp change(3, :down, prefix, opts), do: respell(prefix, Events.invert(renames(opts)))
+
   defp change(version, direction, prefix, _opts), do: change(version, direction, prefix)
 
   defp renames(opts), do: Keyword.get_lazy(opts, :renames, &Names.renames/0)

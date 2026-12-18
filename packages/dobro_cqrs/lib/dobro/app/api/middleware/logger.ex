@@ -38,7 +38,9 @@ defmodule Dobro.App.Api.Middleware.Logger do
   def actor(_), do: "none"
 
   @doc false
-  def tenant(%TenantContext{id: id}) when not is_nil(id), do: "id:#{id}"
+  def tenant(%TenantContext{id: id} = tenant) when not is_nil(id),
+    do: TenantContext.partition_key(tenant)
+
   def tenant(%TenantContext{identifier: identifier}), do: "identifier:#{identifier}"
   def tenant(%GlobalContext{}), do: "global"
   def tenant(_), do: "none"

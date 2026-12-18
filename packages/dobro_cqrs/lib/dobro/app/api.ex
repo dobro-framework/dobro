@@ -223,6 +223,22 @@ defmodule Dobro.App.Api do
     )
   end
 
+  @doc false
+  # A command run on behalf of a message (`ExecutionContext.caused_by/2`)
+  # takes the message's correlation and names it as its causation; a query,
+  # or a context with no cause, is left as it is.
+  def caused_by(
+        %{message_identity: %Dobro.Domain.Messages.MessageIdentity{} = identity} = command,
+        %ExecutionContext{causation: %Dobro.Domain.Messages.MessageIdentity{} = cause}
+      ) do
+    %{
+      command
+      | message_identity: Dobro.Domain.Messages.MessageIdentity.corresponding_to(identity, cause)
+    }
+  end
+
+  def caused_by(query_or_cmd, _context), do: query_or_cmd
+
   @doc """
   The topics to publish a subscription's message on: the owning tenant's, and
   the global one admins (working without a tenant) subscribe to.
@@ -238,7 +254,9 @@ defmodule Dobro.App.Api do
     base = topic_for(topic_mod, topic_fun, args, context)
     global = "global:" <> base
 
-    if is_nil(tenant_id), do: [global], else: ["id:#{tenant_id}:" <> base, global]
+    if is_nil(tenant_id),
+      do: [global],
+      else: [topic_prefix(Dobro.App.Auth.TenantContext.new(id: tenant_id)) <> ":" <> base, global]
   end
 
   defp topic_for(topic_mod, topic_fun, args, context) do
@@ -249,7 +267,10 @@ defmodule Dobro.App.Api do
       else: apply(topic_mod, topic_fun, [args])
   end
 
-  defp topic_prefix(%Dobro.App.Auth.TenantContext{id: id}) when not is_nil(id), do: "id:#{id}"
+  # The tenant's partition key, so a topic is partitioned as its streams are.
+  defp topic_prefix(%Dobro.App.Auth.TenantContext{id: id} = tenant) when not is_nil(id),
+    do: Dobro.App.Auth.TenantContext.partition_key(tenant)
+
   defp topic_prefix(%Dobro.App.Auth.GlobalContext{}), do: "global"
 
   defp topic_prefix(tenant),
@@ -336,6 +357,7 @@ defmodule Dobro.App.Api do
 
         with {:ok, query_or_cmd} <- unquote(query_or_cmd_mod).new(args),
              query_or_cmd = Dobro.App.Query.put_selection(query_or_cmd, selection),
+             query_or_cmd = Dobro.App.Api.caused_by(query_or_cmd, context),
              {:ok, query_or_cmd_result} <-
                execute_waiting(unquote(wait_for), query_or_cmd, fn ->
                  unquote(handler_mod).execute(query_or_cmd, context)

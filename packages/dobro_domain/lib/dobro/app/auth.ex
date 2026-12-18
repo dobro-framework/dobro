@@ -79,7 +79,7 @@ defmodule Dobro.App.Auth do
     """
     @spec partition_key(t()) :: String.t()
 
-    def partition_key(%__MODULE__{id: id}) when not is_nil(id), do: "id:#{id}"
+    def partition_key(%__MODULE__{id: id}) when not is_nil(id), do: "tenant:#{id}"
 
     def partition_key(%__MODULE__{} = tenant) do
       raise ArgumentError,

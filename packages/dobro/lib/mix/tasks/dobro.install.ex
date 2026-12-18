@@ -212,7 +212,7 @@ if Code.ensure_loaded?(Igniter) do
     defp add_events_migration(igniter, repo) do
       Igniter.Libs.Ecto.gen_migration(igniter, repo, "add_dobro_events",
         body: """
-        def up, do: Dobro.Ecto.Migrations.Events.up(version: 3)
+        def up, do: Dobro.Ecto.Migrations.Events.up()
         def down, do: Dobro.Ecto.Migrations.Events.down(version: 0)
         """
       )
