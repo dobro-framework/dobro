@@ -10,7 +10,6 @@ defmodule Dobro.Runtime.Command.EventDeliveryStrategy.Outbox do
 
   @behaviour Dobro.App.Command.EventDeliveryStrategy
 
-  alias Dobro.App.Auth.{GlobalContext, TenantContext}
   alias Dobro.Runtime.Outbox
 
   @impl true
@@ -42,13 +41,9 @@ defmodule Dobro.Runtime.Command.EventDeliveryStrategy.Outbox do
     )
   end
 
-  defp tenant_part(%GlobalContext{}), do: "global"
-  defp tenant_part(%TenantContext{id: id}) when not is_nil(id), do: "tenant:#{id}"
-
-  defp tenant_part(%TenantContext{identifier: identifier}) when is_binary(identifier),
-    do: "identifier:#{identifier}"
-
-  defp tenant_part(_), do: "none"
+  # The same partition the event store's stream has (`Dobro.Tenant.partition_key!/1`).
+  defp tenant_part(nil), do: "none"
+  defp tenant_part(tenant), do: Dobro.Tenant.partition_key!(tenant)
 
   defp identity_part(module, %{} = aggregate) when is_struct(aggregate) do
     fields =

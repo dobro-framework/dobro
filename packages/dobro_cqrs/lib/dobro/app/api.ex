@@ -238,7 +238,9 @@ defmodule Dobro.App.Api do
     base = topic_for(topic_mod, topic_fun, args, context)
     global = "global:" <> base
 
-    if is_nil(tenant_id), do: [global], else: ["id:#{tenant_id}:" <> base, global]
+    if is_nil(tenant_id),
+      do: [global],
+      else: [topic_prefix(Dobro.App.Auth.TenantContext.new(id: tenant_id)) <> ":" <> base, global]
   end
 
   defp topic_for(topic_mod, topic_fun, args, context) do
@@ -249,7 +251,10 @@ defmodule Dobro.App.Api do
       else: apply(topic_mod, topic_fun, [args])
   end
 
-  defp topic_prefix(%Dobro.App.Auth.TenantContext{id: id}) when not is_nil(id), do: "id:#{id}"
+  # The tenant's partition key, so a topic is partitioned as its streams are.
+  defp topic_prefix(%Dobro.App.Auth.TenantContext{id: id} = tenant) when not is_nil(id),
+    do: Dobro.App.Auth.TenantContext.partition_key(tenant)
+
   defp topic_prefix(%Dobro.App.Auth.GlobalContext{}), do: "global"
 
   defp topic_prefix(tenant),
