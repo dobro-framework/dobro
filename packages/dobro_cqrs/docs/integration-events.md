@@ -111,8 +111,10 @@ its payload. Until the integration envelope above has fields for them,
 `Dobro.App.IntegrationEventPublisher` copies `tenant_id` and `actor` from the
 domain event's metadata into the integration payload (`Map.put_new`, so a
 transform's own values win) and takes `occurred_at` and the integration event's
-`id` / `causation_id` from the domain event. Consumers interpret `actor.type`
-themselves. Moving these into the envelope is a follow-up.
+`id` / `causation_id` / `correlation_id` from the domain event, so a handler
+reacting to the integration event can carry the correlation on
+(`ExecutionContext.caused_by/2`). Consumers interpret `actor.type` themselves.
+Moving tenant and actor into the envelope is a follow-up.
 
 ---
 

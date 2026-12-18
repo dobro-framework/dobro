@@ -31,18 +31,18 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
     end)
   end
 
-  test "version 6 from empty matches each version in turn" do
-    migrate(:up, "mig_a", 6)
-    for version <- 1..6, do: migrate(:up, "mig_b", version)
+  test "version 7 from empty matches each version in turn" do
+    migrate(:up, "mig_a", 7)
+    for version <- 1..7, do: migrate(:up, "mig_b", version)
 
     assert shape("mig_a") == shape("mig_b")
-    assert version("mig_a") == 6
+    assert version("mig_a") == 7
   end
 
   test "running up again changes nothing" do
-    migrate(:up, "mig_a", 6)
+    migrate(:up, "mig_a", 7)
     before = shape("mig_a")
-    migrate(:up, "mig_a", 6)
+    migrate(:up, "mig_a", 7)
 
     assert shape("mig_a") == before
   end
@@ -203,6 +203,17 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
              TestRepo.query!("SELECT partition_key FROM mig_t.domain_event_outbox ORDER BY id")
   end
 
+  test "version 7 adds the integration outbox's correlation_id, and down drops it" do
+    migrate(:up, "mig_t", 6)
+    refute {"integration_event_outbox", "correlation_id"} in columns("mig_t")
+
+    migrate(:up, "mig_t", 7)
+    assert {"integration_event_outbox", "correlation_id"} in columns("mig_t")
+
+    migrate(:down, "mig_t", 6)
+    refute {"integration_event_outbox", "correlation_id"} in columns("mig_t")
+  end
+
   test "version 1 adopts tables created by hand, and version 2 keeps their data" do
     migrate(:up, "mig_c", 1)
     TestRepo.query!("COMMENT ON TABLE mig_c.domain_event_outbox IS NULL")
@@ -293,6 +304,14 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
           "SELECT stream_name, event_payload->>'event_type' FROM P.domain_event_outbox ORDER BY event_payload->>'id'"
         )
     }
+  end
+
+  defp columns(prefix) do
+    TestRepo.query!(
+      "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1",
+      [prefix]
+    ).rows
+    |> Enum.map(&List.to_tuple/1)
   end
 
   defp version(prefix) do

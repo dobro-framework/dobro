@@ -41,6 +41,34 @@ defmodule Dobro.App.ExecutionContextTest do
                |> ExecutionContext.caused_by(event)
     end
 
+    test "an integration event names the cause by its id and correlation; without one it starts one" do
+      context = ExecutionContext.system(TenantContext.new(id: 4))
+
+      assert %{causation: %MessageIdentity{id: "int-1", correlation_id: "corr-1"}} =
+               ExecutionContext.caused_by(context, %{id: "int-1", correlation_id: "corr-1"})
+
+      assert %{causation: %MessageIdentity{id: "int-1", correlation_id: "int-1"}} =
+               ExecutionContext.caused_by(context, %{id: "int-1", correlation_id: nil})
+
+      assert ExecutionContext.caused_by(context, %{routing_key: "a.b"}) == context
+    end
+
+    test "reacting_to/1 is the system in the event's tenant, or global, caused by it" do
+      event = %{id: "evt-1", metadata: %{correlation_id: "corr-1", tenant_id: 4}}
+
+      assert %ExecutionContext{
+               auth_context: %AuthContext{actor: %SystemActor{}},
+               tenant: %TenantContext{id: 4},
+               causation: %MessageIdentity{id: "evt-1", correlation_id: "corr-1"}
+             } = ExecutionContext.reacting_to(event)
+
+      assert %ExecutionContext{tenant: %GlobalContext{}} =
+               ExecutionContext.reacting_to(%{
+                 event
+                 | metadata: %{correlation_id: "c", tenant_id: nil}
+               })
+    end
+
     test "a message identity is the cause as given, and nil leaves the context alone" do
       cause = MessageIdentity.new!(%{id: "evt-1", correlation_id: "corr-1"})
       context = ExecutionContext.system(TenantContext.new(id: 4))

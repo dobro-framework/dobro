@@ -9,8 +9,8 @@ defmodule Dobro.Ecto.Migrations.Events do
       defmodule MyApp.Repo.Migrations.DobroEventsV3 do
         use Ecto.Migration
 
-        def up, do: Dobro.Ecto.Migrations.Events.up(version: 6)
-        def down, do: Dobro.Ecto.Migrations.Events.down(version: 5)
+        def up, do: Dobro.Ecto.Migrations.Events.up(version: 7)
+        def down, do: Dobro.Ecto.Migrations.Events.down(version: 6)
       end
 
   `up(version: n)` brings the tables to version `n`. `down(version: n)` takes
@@ -41,6 +41,9 @@ defmodule Dobro.Ecto.Migrations.Events do
   6. The domain outbox's `partition_key` spells its tenant partition
      `tenant:<id>` (`people.person/tenant:2/id:353`) in place of `id:<id>`, as
      stream names do from `Dobro.Ecto.Migrations.EventStore` version 4.
+  7. An integration event carries its domain event's `correlation_id`
+     beside its `causation_id`, so a handler reacting to it can carry the
+     correlation on.
 
   Every statement takes `prefix:` (default `"shared"`).
   """
@@ -49,7 +52,7 @@ defmodule Dobro.Ecto.Migrations.Events do
 
   alias Dobro.Domain.Names
 
-  @current_version 6
+  @current_version 7
   @default_prefix "shared"
   @version_table "domain_event_outbox"
 
@@ -368,6 +371,18 @@ defmodule Dobro.Ecto.Migrations.Events do
        SET stream_name = #{prepend.("stream_name")},
            event_payload = #{strip_event_type("event_payload", prepend)}
     """)
+  end
+
+  # Version 7: integration events carry their correlation.
+
+  defp change(7, :up, prefix) do
+    alter table(:integration_event_outbox, prefix: prefix) do
+      add_if_not_exists :correlation_id, :text
+    end
+  end
+
+  defp change(7, :down, prefix) do
+    execute("ALTER TABLE #{prefix}.integration_event_outbox DROP COLUMN IF EXISTS correlation_id")
   end
 
   # Version 6: the tenant partition spelled `tenant:<id>`.

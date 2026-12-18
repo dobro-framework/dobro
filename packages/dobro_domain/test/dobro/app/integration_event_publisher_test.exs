@@ -55,6 +55,7 @@ defmodule Dobro.App.IntegrationEventPublisherTest do
 
     assert built.id == "evt-1"
     assert built.causation_id == "evt-1"
+    assert built.correlation_id == built_metadata_correlation(event)
     assert built.occurred_at == @at
   end
 
@@ -180,4 +181,6 @@ defmodule Dobro.App.IntegrationEventPublisherTest do
 
     assert built.subject_id == nil
   end
+
+  defp built_metadata_correlation(%{metadata: %{correlation_id: id}}), do: id
 end

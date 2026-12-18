@@ -14,8 +14,10 @@ defmodule Dobro.Integration do
   @doc """
   Stages an integration event. Required keys: `:topic`, `:event_name`.
 
-  Optional: `:payload`, `:id`, `:causation_id`, `:partition_key`, `:subject_type`,
-  `:subject_id`, `:occurred_at`.
+  Optional: `:payload`, `:id`, `:causation_id` (the domain event it comes
+  from), `:correlation_id` (that event's, so a handler reacting to it can
+  carry it on: `ExecutionContext.caused_by/2`), `:partition_key`,
+  `:subject_type`, `:subject_id`, `:occurred_at`.
   """
   @spec publish(map()) :: :ok
   def publish(event) when is_map(event) do
