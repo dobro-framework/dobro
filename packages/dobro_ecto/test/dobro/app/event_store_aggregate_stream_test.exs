@@ -47,12 +47,12 @@ defmodule Dobro.App.EventStoreAggregateStreamTest do
   describe "aggregate_stream_id/2" do
     test "an id-keyed aggregate streams by its id" do
       assert EventStore.aggregate_stream_id(%ById{id: 5, version: 1}, @tenant) ==
-               "#{ById.__stream_name__()}/id:61/id:5"
+               "#{ById.__stream_name__()}/tenant:61/id:5"
     end
 
     test "a case-keyed aggregate streams by its case id, not a missing :id" do
       assert EventStore.aggregate_stream_id(%ByCase{case_id: 7, version: 1}, @tenant) ==
-               "#{ByCase.__stream_name__()}/id:61/case_id:7"
+               "#{ByCase.__stream_name__()}/tenant:61/case_id:7"
     end
 
     test "a two-field identity streams by both, in field order" do

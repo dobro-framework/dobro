@@ -9,8 +9,8 @@ defmodule Dobro.Ecto.Migrations.Events do
       defmodule MyApp.Repo.Migrations.DobroEventsV3 do
         use Ecto.Migration
 
-        def up, do: Dobro.Ecto.Migrations.Events.up(version: 5)
-        def down, do: Dobro.Ecto.Migrations.Events.down(version: 4)
+        def up, do: Dobro.Ecto.Migrations.Events.up(version: 6)
+        def down, do: Dobro.Ecto.Migrations.Events.down(version: 5)
       end
 
   `up(version: n)` brings the tables to version `n`. `down(version: n)` takes
@@ -38,6 +38,9 @@ defmodule Dobro.Ecto.Migrations.Events do
      (the rows' name before names were declared) in the outbox, the cursors and the dead letters. The renames come
      from the modules loaded when the migration runs (`Names.renames/0`), or
      from `renames:` (`%{streams: %{old => new}, events: %{old => new}}`).
+  6. The domain outbox's `partition_key` spells its tenant partition
+     `tenant:<id>` (`people.person/tenant:2/id:353`) in place of `id:<id>`, as
+     stream names do from `Dobro.Ecto.Migrations.EventStore` version 4.
 
   Every statement takes `prefix:` (default `"shared"`).
   """
@@ -46,7 +49,7 @@ defmodule Dobro.Ecto.Migrations.Events do
 
   alias Dobro.Domain.Names
 
-  @current_version 5
+  @current_version 6
   @default_prefix "shared"
   @version_table "domain_event_outbox"
 
@@ -367,10 +370,25 @@ defmodule Dobro.Ecto.Migrations.Events do
     """)
   end
 
+  # Version 6: the tenant partition spelled `tenant:<id>`.
+
+  defp change(6, :up, prefix) do
+    execute(
+      "UPDATE #{prefix}.domain_event_outbox SET partition_key = #{respell_partition("partition_key", "id", "tenant")}"
+    )
+  end
+
+  defp change(6, :down, prefix) do
+    execute(
+      "UPDATE #{prefix}.domain_event_outbox SET partition_key = #{respell_partition("partition_key", "tenant", "id")}"
+    )
+  end
+
   # Version 5: declared names replace the modules' names.
 
   defp change(5, :up, prefix, opts), do: respell(prefix, renames(opts))
   defp change(5, :down, prefix, opts), do: respell(prefix, invert(renames(opts)))
+
   defp change(version, direction, prefix, _opts), do: change(version, direction, prefix)
 
   defp renames(opts), do: Keyword.get_lazy(opts, :renames, &Names.renames/0)
@@ -427,6 +445,12 @@ defmodule Dobro.Ecto.Migrations.Events do
   @doc false
   # The JSON column with its `event_type` set to `$2`.
   def rename_event_type(column), do: "jsonb_set(#{column}, '{event_type}', to_jsonb($2::text))"
+
+  @doc false
+  # The stream-shaped column (`<stream>/<partition>/<identity>`) with a
+  # partition `<from>:<value>` respelled `<to>:<value>`.
+  def respell_partition(column, from, to),
+    do: "regexp_replace(#{column}, '^([^/]*)/#{from}:', '\\1/#{to}:')"
 
   @doc false
   def invert(%{streams: streams, events: events}),

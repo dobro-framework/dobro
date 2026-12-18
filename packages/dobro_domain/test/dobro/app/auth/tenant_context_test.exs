@@ -10,12 +10,12 @@ defmodule Dobro.App.Auth.TenantContextTest do
 
     test "keys by immutable tenant id" do
       tenant = TenantContext.new(id: 61, identifier: "sdadas")
-      assert TenantContext.partition_key(tenant) == "id:61"
+      assert TenantContext.partition_key(tenant) == "tenant:61"
     end
 
     test "uses id for payload-scoped tenants without identifier" do
       tenant = TenantContext.new(id: 61)
-      assert TenantContext.partition_key(tenant) == "id:61"
+      assert TenantContext.partition_key(tenant) == "tenant:61"
     end
 
     test "raises when id is missing" do

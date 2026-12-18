@@ -78,10 +78,10 @@ defmodule Dobro.TenantTest do
 
   describe "partition_key/1" do
     test "keys by tenant id for id-only and identifier-only access paths" do
-      assert Tenant.partition_key(TenantContext.new(id: 61)) == {:ok, "id:61"}
+      assert Tenant.partition_key(TenantContext.new(id: 61)) == {:ok, "tenant:61"}
 
       assert Tenant.partition_key(TenantContext.new(identifier: "sdadas")) ==
-               {:ok, "id:61"}
+               {:ok, "tenant:61"}
     end
 
     test "renaming identifier would not change the partition key" do

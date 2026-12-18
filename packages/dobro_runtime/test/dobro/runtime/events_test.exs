@@ -387,22 +387,24 @@ defmodule Dobro.Runtime.EventsTest do
              %Thing{id: 3},
              tenant
            ) ==
-             "Thing_events/id:7/id:3"
+             "Thing_events/tenant:7/id:3"
   end
 
   test "partition_hash is stable for a key, however the row was written" do
-    stage_domain(@stream, Happened.new(), partition_key: "Thing_events/id:7/id:3")
+    stage_domain(@stream, Happened.new(), partition_key: "Thing_events/tenant:7/id:3")
 
     TestRepo.query!("""
     INSERT INTO shared.domain_event_outbox (stream_name, event_payload, partition_key, inserted_at)
-    VALUES ('raw', '{}', 'Thing_events/id:7/id:3', now())
+    VALUES ('raw', '{}', 'Thing_events/tenant:7/id:3', now())
     """)
 
     %{rows: rows} =
       TestRepo.query!("SELECT DISTINCT partition_hash FROM shared.domain_event_outbox")
 
     %{rows: [[expected]]} =
-      TestRepo.query!("SELECT ('x' || substr(md5('Thing_events/id:7/id:3'), 1, 8))::bit(32)::int")
+      TestRepo.query!(
+        "SELECT ('x' || substr(md5('Thing_events/tenant:7/id:3'), 1, 8))::bit(32)::int"
+      )
 
     assert rows == [[expected]]
   end

@@ -24,28 +24,25 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
 
     on_exit(fn ->
       Ecto.Adapters.SQL.Sandbox.unboxed_run(TestRepo, fn ->
-        for prefix <- ~w(mig_a mig_b mig_c mig_d mig_e mig_r) do
+        for prefix <- ~w(mig_a mig_b mig_c mig_d mig_e mig_r mig_t) do
           TestRepo.query!("DROP SCHEMA IF EXISTS #{prefix} CASCADE")
         end
       end)
     end)
   end
 
-  test "version 4 from empty matches each version in turn" do
-    migrate(:up, "mig_a", 4)
-    migrate(:up, "mig_b", 1)
-    migrate(:up, "mig_b", 2)
-    migrate(:up, "mig_b", 3)
-    migrate(:up, "mig_b", 4)
+  test "version 6 from empty matches each version in turn" do
+    migrate(:up, "mig_a", 6)
+    for version <- 1..6, do: migrate(:up, "mig_b", version)
 
     assert shape("mig_a") == shape("mig_b")
-    assert version("mig_a") == 4
+    assert version("mig_a") == 6
   end
 
   test "running up again changes nothing" do
-    migrate(:up, "mig_a", 4)
+    migrate(:up, "mig_a", 6)
     before = shape("mig_a")
-    migrate(:up, "mig_a", 4)
+    migrate(:up, "mig_a", 6)
 
     assert shape("mig_a") == before
   end
@@ -176,6 +173,34 @@ defmodule Dobro.Ecto.Migrations.EventsTest do
     assert names("mig_r").dead_letters == [
              ["My.Handler", "My.Thing_events", "My.Events.Happened"]
            ]
+  end
+
+  test "version 6 respells the outbox's tenant partition tenant:<id>, and down puts it back" do
+    migrate(:up, "mig_t", 5)
+
+    TestRepo.query!("""
+    INSERT INTO mig_t.domain_event_outbox (stream_name, event_payload, partition_key, inserted_at)
+    VALUES ('my.thing', '{"id": "e-1"}', 'my.thing/id:61/id:1', now()),
+           ('my.thing', '{"id": "e-2"}', 'my.thing/global/id:2', now()),
+           ('my.thing', '{"id": "e-3"}', NULL, now())
+    """)
+
+    migrate(:up, "mig_t", 6)
+
+    assert %{rows: [["my.thing/tenant:61/id:1", hash], ["my.thing/global/id:2", _], [nil, _]]} =
+             TestRepo.query!(
+               "SELECT partition_key, partition_hash FROM mig_t.domain_event_outbox ORDER BY id"
+             )
+
+    assert %{rows: [[^hash]]} =
+             TestRepo.query!(
+               "SELECT ('x' || substr(md5('my.thing/tenant:61/id:1'), 1, 8))::bit(32)::int"
+             )
+
+    migrate(:down, "mig_t", 5)
+
+    assert %{rows: [["my.thing/id:61/id:1"], ["my.thing/global/id:2"], [nil]]} =
+             TestRepo.query!("SELECT partition_key FROM mig_t.domain_event_outbox ORDER BY id")
   end
 
   test "version 1 adopts tables created by hand, and version 2 keeps their data" do

@@ -188,7 +188,7 @@ defmodule Dobro.Runtime.StatefulEventStoreTest do
     assert {:ok, saved, [_renamed]} = rename(saved, "Summer")
 
     stream = EventStore.aggregate_stream_id(saved.aggregate, @tenant)
-    assert stream == "#{Plan.__stream_name__()}/id:9/case_id:7"
+    assert stream == "#{Plan.__stream_name__()}/tenant:9/case_id:7"
 
     assert history() == [
              [stream, 1, "stateful_event_store.events.plan_opened", 9],

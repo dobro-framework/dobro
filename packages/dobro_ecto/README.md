@@ -445,7 +445,9 @@ with `tenant_id` and `occurred_at` promoted from the metadata.
 `Dobro.Ecto.Migrations.EventStore` creates and versions it;
 `Dobro.App.EventStore.append/2` writes and `read_stream/1` reassembles.
 `aggregate_stream_id/2` names an aggregate instance's stream from its identity
-fields under the tenant's partition; both persistence strategies use it, so a
+fields under the tenant's partition, `<stream>/<partition>/<identity>`
+(`people.person/tenant:2/id:353`, `settings.settings/global/id:…`); both
+persistence strategies use it, so a
 stateful aggregate that journals (`event_store: true`) and an event-sourced one
 share the stream shape, and `replay/2` rebuilds either.
 

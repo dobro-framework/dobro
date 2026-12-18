@@ -43,7 +43,7 @@ defmodule Dobro.Runtime.Command.EventDeliveryStrategy.Outbox do
   end
 
   defp tenant_part(%GlobalContext{}), do: "global"
-  defp tenant_part(%TenantContext{id: id}) when not is_nil(id), do: "id:#{id}"
+  defp tenant_part(%TenantContext{id: id}) when not is_nil(id), do: "tenant:#{id}"
 
   defp tenant_part(%TenantContext{identifier: identifier}) when is_binary(identifier),
     do: "identifier:#{identifier}"
