@@ -16,6 +16,7 @@ defmodule Dobro.App.DomainEventCodec do
   """
 
   alias Dobro.App.DataTransfer.DTO
+  alias Dobro.App.DataTransfer.Journal
   alias Dobro.Domain.Messages.Actor
   alias Dobro.Domain.Messages.EventMetadata
   alias Dobro.Domain.Names
@@ -35,6 +36,27 @@ defmodule Dobro.App.DomainEventCodec do
       "metadata" => DTO.to_dto(Map.get(event, :metadata)),
       "payload" => DTO.to_dto(Map.get(event, :payload))
     }
+  end
+
+  @doc """
+  Encodes a domain event as the event store keeps it: `encode/1` with the
+  payload in its journal form (`Dobro.App.DataTransfer.Journal`), so a
+  `Dobro.Domain.Secret` anywhere in it is stored as nil.
+  """
+  @spec encode_for_journal(struct()) :: map()
+  def encode_for_journal(event) do
+    %{encode(event) | "payload" => Journal.to_journal(Map.get(event, :payload))}
+  end
+
+  @doc """
+  Whether the event store keeps the event's payload whole: false when its
+  journal form leaves out something the event carries (a secret with a
+  value), which a replay could then never restore.
+  """
+  @spec journaled_whole?(struct()) :: boolean()
+  def journaled_whole?(event) do
+    payload = Map.get(event, :payload)
+    Journal.to_journal(payload) == DTO.to_dto(payload)
   end
 
   @doc """

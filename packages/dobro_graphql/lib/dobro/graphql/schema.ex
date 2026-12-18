@@ -390,6 +390,16 @@ defmodule Dobro.Graphql.Schema do
       one_of_input_module?(type) ->
         type_from_schema(mod, type.__one_of_input__(), context_map, gql_type)
 
+      type == Dobro.Domain.Secret and gql_type != :input ->
+        raise ArgumentError,
+              "a Dobro.Domain.Secret is taken as an input and never given in a result or a " <>
+                "subscription: leave the field out of the contract that is returned"
+
+      # A single-value value object is its value: an email address is a String.
+      singular_value_object?(type) ->
+        {value_type, _opts} = type.__schema__(:value)
+        type_from_schema(mod, value_type, context_map, gql_type)
+
       true ->
         module_type_from_schema(mod, type, context_map, gql_type)
     end
@@ -403,6 +413,11 @@ defmodule Dobro.Graphql.Schema do
   defp json_scalar_module?(module) when is_atom(module) do
     Code.ensure_loaded?(module) and function_exported?(module, :__graphql_json__, 0) and
       module.__graphql_json__()
+  end
+
+  defp singular_value_object?(module) when is_atom(module) do
+    Code.ensure_loaded?(module) and function_exported?(module, :singular?, 0) and
+      module.singular?() and function_exported?(module, :__schema__, 1)
   end
 
   defp one_of_input_module?(module) when is_atom(module) do

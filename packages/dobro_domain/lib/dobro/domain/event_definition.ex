@@ -21,6 +21,24 @@ defmodule Dobro.Domain.EventDefinition do
   and time, set when the command commits).
   See the [package README](readme.html) for the full event lifecycle.
 
+  ## Secrets
+
+  A payload field that must not be kept for the life of the data (a password
+  hash, an invitation token) is a `Dobro.Domain.Secret`:
+
+      defevent PasswordChanged do
+        payload do
+          field :id, :id
+          field :encrypted_password, Secret
+          field :password_changed_at, :datetime
+        end
+      end
+
+  The event itself is whole: `defapply` and handlers read the secret, and the
+  outbox carries it for its retention. The event store keeps it as nil, so the
+  stream still says that the password changed and when. Such an event belongs
+  to a stateful aggregate; an event-sourced one refuses it.
+
   ## Names
 
   An event is stored under a name (`event_type`) for the life of the data, so
