@@ -7,11 +7,16 @@ defmodule Dobro.App.ExecutionContext do
 
   alias Dobro.App.Auth.{AuthContext, GlobalContext, SystemActor, TenantContext}
   alias Dobro.App.Selection
+  alias Dobro.Domain.Messages.MessageIdentity
 
   typedstruct do
     field :auth_context, AuthContext.t(), default: nil
     field :tenant, TenantContext.t() | GlobalContext.t(), default: nil
     field :selection, Selection.t(), default: nil
+    # The message this call is made on behalf of (an event a handler or a job
+    # reacts to): a command run with the context takes its correlation from
+    # it and names it as its cause (`caused_by/2`).
+    field :causation, MessageIdentity.t() | nil, default: nil
     # Values the host application carries with a call (e.g. the client's IP,
     # or a switch its own middleware reads). Dobro never reads them.
     field :assigns, map(), default: %{}
@@ -48,6 +53,34 @@ defmodule Dobro.App.ExecutionContext do
   def selecting(%__MODULE__{} = context, fields) when is_list(fields) do
     %{context | selection: Selection.new(fields)}
   end
+
+  @doc """
+  `context` for work done on behalf of `cause`: an event (its `id` and its
+  metadata's `correlation_id`) or a `MessageIdentity`. Every command run
+  with the context then carries the cause's correlation and names the cause
+  as its causation, so what a handler or a job records follows from the
+  event it reacted to in the event history. A job carries the event's id
+  and correlation id in its arguments and rebuilds the cause from them.
+
+      ExecutionContext.system(tenant) |> ExecutionContext.caused_by(event)
+  """
+  @spec caused_by(t(), MessageIdentity.t() | struct() | map() | nil) :: t()
+  def caused_by(%__MODULE__{} = context, %MessageIdentity{} = cause),
+    do: %{context | causation: cause}
+
+  def caused_by(%__MODULE__{} = context, %{id: id, metadata: %{correlation_id: _} = metadata})
+      when is_binary(id) do
+    caused_by(
+      context,
+      MessageIdentity.new!(%{
+        id: id,
+        correlation_id: metadata.correlation_id,
+        causation_id: Map.get(metadata, :causation_id)
+      })
+    )
+  end
+
+  def caused_by(%__MODULE__{} = context, nil), do: context
 
   @doc "The id of the context's tenant, or nil when it acts globally."
   def tenant_id(%__MODULE__{tenant: %TenantContext{id: id}}), do: id

@@ -3,6 +3,7 @@ defmodule Dobro.App.ExecutionContextTest do
 
   alias Dobro.App.Auth.{AuthContext, GlobalContext, SystemActor, TenantContext}
   alias Dobro.App.ExecutionContext
+  alias Dobro.Domain.Messages.MessageIdentity
 
   test "system/2 acts as the system actor in the given tenant" do
     tenant = TenantContext.new(%{id: 4, identifier: "acme"})
@@ -20,5 +21,32 @@ defmodule Dobro.App.ExecutionContextTest do
 
     assert nil == ExecutionContext.tenant_id(ExecutionContext.new(tenant: GlobalContext.new()))
     assert nil == ExecutionContext.tenant_id(nil)
+  end
+
+  describe "caused_by/2" do
+    test "an event names the cause: its id, and its metadata's correlation" do
+      event = %{
+        id: "evt-1",
+        metadata: %{correlation_id: "corr-1", causation_id: "cmd-0", tenant_id: 4}
+      }
+
+      assert %ExecutionContext{
+               causation: %MessageIdentity{
+                 id: "evt-1",
+                 correlation_id: "corr-1",
+                 causation_id: "cmd-0"
+               }
+             } =
+               ExecutionContext.system(TenantContext.new(id: 4))
+               |> ExecutionContext.caused_by(event)
+    end
+
+    test "a message identity is the cause as given, and nil leaves the context alone" do
+      cause = MessageIdentity.new!(%{id: "evt-1", correlation_id: "corr-1"})
+      context = ExecutionContext.system(TenantContext.new(id: 4))
+
+      assert %ExecutionContext{causation: ^cause} = ExecutionContext.caused_by(context, cause)
+      assert ExecutionContext.caused_by(context, nil) == context
+    end
   end
 end

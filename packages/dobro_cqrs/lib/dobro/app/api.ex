@@ -223,6 +223,22 @@ defmodule Dobro.App.Api do
     )
   end
 
+  @doc false
+  # A command run on behalf of a message (`ExecutionContext.caused_by/2`)
+  # takes the message's correlation and names it as its causation; a query,
+  # or a context with no cause, is left as it is.
+  def caused_by(
+        %{message_identity: %Dobro.Domain.Messages.MessageIdentity{} = identity} = command,
+        %ExecutionContext{causation: %Dobro.Domain.Messages.MessageIdentity{} = cause}
+      ) do
+    %{
+      command
+      | message_identity: Dobro.Domain.Messages.MessageIdentity.corresponding_to(identity, cause)
+    }
+  end
+
+  def caused_by(query_or_cmd, _context), do: query_or_cmd
+
   @doc """
   The topics to publish a subscription's message on: the owning tenant's, and
   the global one admins (working without a tenant) subscribe to.
@@ -341,6 +357,7 @@ defmodule Dobro.App.Api do
 
         with {:ok, query_or_cmd} <- unquote(query_or_cmd_mod).new(args),
              query_or_cmd = Dobro.App.Query.put_selection(query_or_cmd, selection),
+             query_or_cmd = Dobro.App.Api.caused_by(query_or_cmd, context),
              {:ok, query_or_cmd_result} <-
                execute_waiting(unquote(wait_for), query_or_cmd, fn ->
                  unquote(handler_mod).execute(query_or_cmd, context)
