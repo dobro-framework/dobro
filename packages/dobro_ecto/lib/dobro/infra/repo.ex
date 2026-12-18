@@ -19,6 +19,10 @@ defmodule Dobro.Infra.Repo do
   def explain(operation, queryable, opts \\ []),
     do: apply(repo(), :explain, [operation, queryable, opts])
 
+  @doc "The planner's plan for reading `queryable`, as maps, without running it."
+  def explain_plan(queryable, opts \\ []),
+    do: explain(:all, queryable, Keyword.merge(opts, analyze: false, format: :map))
+
   def get(queryable, id, opts \\ []), do: apply(repo(), :get, [queryable, id, opts])
   def get!(queryable, id, opts \\ []), do: apply(repo(), :get!, [queryable, id, opts])
 

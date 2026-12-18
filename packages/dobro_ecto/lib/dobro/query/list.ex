@@ -253,12 +253,10 @@ defmodule Dobro.Query.List do
     end
   end
 
+  # The planner's row estimate for the rows the page is read from. It goes
+  # through the repo, as the page and an exact count do, so it is an estimate
+  # of the same rows (the repo's tenant filter included).
   defp estimated_count(repo, queryable, strategy_opts) do
-    explain_opts =
-      strategy_opts
-      |> Keyword.put(:analyze, false)
-      |> Keyword.put(:format, :map)
-
     count_query =
       queryable
       |> exclude(:select)
@@ -269,33 +267,16 @@ defmodule Dobro.Query.List do
 
     plans =
       case repo do
-        nil -> Dobro.Infra.Repo.explain(:all, count_query, explain_opts)
-        mod -> explain_via(mod, count_query, explain_opts)
+        nil -> Dobro.Infra.Repo.explain_plan(count_query)
+        mod -> mod.explain(count_query, strategy_opts)
       end
 
-    {:ok, plan_rows(plans)}
-  rescue
-    _ -> aggregate_count(repo, queryable, strategy_opts)
-  end
-
-  defp explain_via(repo_module, queryable, opts) do
-    if function_exported?(repo_module, :explain, 3) do
-      repo_module.explain(:all, queryable, opts)
-    else
-      Dobro.Infra.Repo.explain(:all, queryable, opts)
+    case plans do
+      [%{"Plan" => %{"Plan Rows" => rows}} | _] when is_integer(rows) and rows >= 0 -> {:ok, rows}
+      {:error, _} = error -> error
+      _ -> aggregate_count(repo, queryable, strategy_opts)
     end
   end
-
-  defp plan_rows([%{"Plan" => plan} | _]) when is_map(plan) do
-    plan
-    |> get_in(["Plan Rows"])
-    |> case do
-      rows when is_integer(rows) and rows >= 0 -> rows
-      _ -> 0
-    end
-  end
-
-  defp plan_rows(_), do: 0
 
   defp aggregate_count(nil, queryable, _strategy_opts) do
     {:ok, Dobro.Infra.Repo.aggregate(queryable, :count)}

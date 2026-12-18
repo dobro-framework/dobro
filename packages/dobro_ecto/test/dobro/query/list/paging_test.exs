@@ -57,6 +57,32 @@ defmodule Dobro.Query.List.PagingTest do
       assert_received :counted
     end
 
+    defmodule EstimatingRepo do
+      def all(_query, _opts), do: [%{id: 1}]
+
+      def explain(query, opts) do
+        send(self(), {:explained, query, opts})
+        [%{"Plan" => %{"Plan Rows" => 1234}}]
+      end
+
+      def aggregate(_query, :count, _opts) do
+        send(self(), :counted)
+        1
+      end
+    end
+
+    test "is the planner's estimate, read through the repo, when the query estimates" do
+      query = from(i in "items", as: :item, order_by: i.id)
+      opts = [repo: EstimatingRepo, strategy_opts: [owner: [:tenant]]]
+
+      assert {:ok, %{meta: %{total_count: 1234, total_pages: 62}}} =
+               List.run(query, %{}, %{@counted | count: :estimated}, opts)
+
+      # The repo's own options (its tenant filter), and no order to plan.
+      assert_received {:explained, %Ecto.Query{order_bys: []}, [owner: [:tenant]]}
+      refute_received :counted
+    end
+
     test "is not counted when the caller reads none" do
       query = from(i in "items", as: :item)
 

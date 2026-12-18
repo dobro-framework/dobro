@@ -167,6 +167,11 @@ defmodule Dobro.Infra.Data.ReadRepo do
       queryable
       |> Dobro.Infra.Repo.aggregate(aggregate)
     end
+
+    def explain(queryable, _schema_module, _opts \\ []) do
+      queryable
+      |> Dobro.Infra.Repo.explain_plan()
+    end
   end
 
   defmodule TenantIdStrategy do
@@ -224,6 +229,13 @@ defmodule Dobro.Infra.Data.ReadRepo do
       queryable
       |> filter_tenant(schema_module, opts)
       |> Dobro.Infra.Repo.aggregate(aggregate)
+    end
+
+    # The planner's plan for the rows `all/3` would read: the same tenant filter.
+    def explain(queryable, schema_module, opts \\ []) do
+      queryable
+      |> filter_tenant(schema_module, opts)
+      |> Dobro.Infra.Repo.explain_plan()
     end
 
     defp prepare_opts(schema_module, opts) do
@@ -314,6 +326,15 @@ defmodule Dobro.Infra.Data.ReadRepo do
       with {:ok, opts} <- SchemaPrefix.repo_opts(context) do
         queryable
         |> Dobro.Infra.Repo.aggregate(aggregate, opts)
+      end
+    end
+
+    def explain(queryable, _schema_module, opts) do
+      context = context_from_opts(opts)
+
+      with {:ok, opts} <- SchemaPrefix.repo_opts(context) do
+        queryable
+        |> Dobro.Infra.Repo.explain_plan(opts)
       end
     end
 

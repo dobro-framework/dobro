@@ -97,6 +97,11 @@ defmodule Dobro.Infra.Data.ReadRepo.Definition do
         strategy().aggregate(queryable, __schema_module__(), aggregate, opts)
       end
 
+      # The planner's plan for the rows `all/2` would read, for an estimated total.
+      def explain(queryable, opts \\ []) do
+        strategy().explain(queryable, __schema_module__(), opts)
+      end
+
       def maybe_apply_tenant(queryable, tenant_id, opts \\ []) do
         opts = ReadRepo.tenant_query_opts(__schema_module__(), opts)
         Tenant.maybe_apply_tenant(queryable, tenant_id, opts)
